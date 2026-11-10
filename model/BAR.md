@@ -35,6 +35,8 @@ Added after ten single smoke runs and before any grid run. The text above is unc
 
 Also reported: recentring books that post twice the minimum bond, since a book at the minimum has nothing spare to move with.
 
+Added after the tuning grid (`results/margin_tuning.md`), which is left as it came out. B1 failed at every grid point, as the note above expected, and B1m read zero at every grid point. The grid also showed the required bond stop growing once the band was wide enough: 2.33% of capital for a ±10% book and 4.52% for ±1%, whatever the multiplier or horizon. The reason is that the gap is bounded over all prices. So the rule changed, as this bar says it must when B1 fails, and it changed to something simpler: the bond must cover the worst gap at every price. That removes the volatility assumption, the band, both horizons and liquidation inside an epoch. B3 and B4 no longer apply. B2 becomes a statement about that requirement. The held-out seeds, the jump world, a 40% crash and the tape bootstrap are run against the new rule in `results/margin_validation.md`, and B1 stays reported as failed at the true price.
+
 ## C. Epoch length
 
 - C1. With a ±20% reference at the 5 bps tier, the settlement difference between marking at the pool's time-weighted price and at the true price is at most 5% of the reference range's fee income over the epoch at the median and 10% at the 95th percentile. Test 7 days first. If it fails, test 14 and ship the shortest that passes.

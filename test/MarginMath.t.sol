@@ -9,7 +9,8 @@ import {MarginMath, Leg, Book} from "../src/libraries/MarginMath.sol";
 contract MarginMathVectors is Test {
     struct Case {
         uint256 mark;
-        uint256 band;
+        uint256 lo;
+        uint256 hi;
         uint256 refLiquidity;
         uint256 refLower;
         uint256 refUpper;
@@ -28,6 +29,7 @@ contract MarginMathVectors is Test {
         int256 gapDown;
         int256 gapUp;
         int256 worstGap;
+        int256 requirement;
         uint256 paid;
     }
 
@@ -72,8 +74,9 @@ contract MarginMathVectors is Test {
     function test_matchesModel_worstGap() public view {
         for (uint256 i; i < cases.length; ++i) {
             Case memory c = cases[i];
-            (Leg memory ref, Book memory book, uint160 mark) = _unpack(c);
-            assertEq(MarginMath.worstGap(ref, book, mark, c.band), c.worstGap);
+            (Leg memory ref, Book memory book,) = _unpack(c);
+            assertEq(MarginMath.worstGap(ref, book, c.lo, c.hi), c.worstGap);
+            assertEq(MarginMath.requirement(ref, book), c.requirement);
         }
     }
 

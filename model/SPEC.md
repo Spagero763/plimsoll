@@ -30,19 +30,18 @@ At each epoch open the hook strikes a reference: a position on the aligned range
 
 ## Bond
 
-The manager's bond is held in token1. For a horizon `h` the band is
+The manager's bond is held in token1. The requirement is the largest value `gap` takes at any price, with the book held still and no further fees:
 
-    u(h) = exp(k * sigma * sqrt(h / year) / 2)
+    requirement = max over every s of gap(s)
 
-and the worst gap is the maximum of `gap` over `[mark / u, mark * u]` with the book held still and no further fees. Between range edges the gap is a quadratic in `s`, so the maximum is on a range edge, an end of the band, or the vertex of one piece.
+It is finite. Far above every range both sides are all token1 and the gap is flat. Far below, both are all token0 and the gap shrinks with the price. Between range edges the gap is a quadratic in `s`, so the maximum is on a range edge or the vertex of one piece. Against a reference of half-width 20%, no book made from the vault's opening tokens needs more than 4.8% of capital.
 
-- A reposition is accepted only if spot is within tolerance of the mark and `bond >= worstGap(new book, reposition band)`.
-- A deposit is accepted only if the same holds after it.
-- The vault is liquidatable when `bond < worstGap(book, liquidation band)`.
+- The seat can be taken, and a reposition or deposit is accepted, only if `bond >= requirement` afterwards. A reposition also needs spot within tolerance of the mark.
+- A move into the reference range is always accepted.
 
-A move into the reference range is always accepted.
+Between those checks the book does not change, fees only shrink the gap, and exits shrink both sides alike. So the bond covers the gap at every price on every path, and a settlement is never short. There is no volatility assumption, no price band and nothing to liquidate inside an epoch. A manager who has lost money against the reference has less room left, and one with none can only sit still or move toward the reference.
 
-When a reposition passes at mark `m`, no mark inside `[m * uLiq / uRep, m * uRep / uLiq]` can make the vault liquidatable, because every liquidation band around such a mark sits inside the band that was just checked and fees only help. The hook stores that interval as two ticks. The swap path compares the smoothed tick against them and does the full check only outside.
+At epoch close the reference is struck again. If what is left of the bond no longer covers the book against the new reference, the manager is removed, the rest of the bond is returned, and the seat stays empty until someone posts enough.
 
 ## Reposition
 
@@ -52,9 +51,7 @@ Remove everything, then add to the new range with what came out, inside one unlo
 
     paid = min(bond, max(0, gap(mark) - fee * capital))
 
-At epoch close `paid` moves from the bond into the vault, a new reference is struck, and the next epoch opens. The first swap after the epoch ends does this. So does `poke()`, which anyone can call.
-
-At liquidation the same amount moves, the rest of the bond goes back to the manager, the seat is vacated, and the vault moves to the reference range. The first swap that finds the vault under margin does this, or `poke()`.
+At epoch close `paid` moves from the bond into the vault, a new reference is struck, and the next epoch opens. The first swap after the epoch ends does this. So does `poke()`, which anyone can call. Because the bond always covers the requirement, `paid` is always the whole of `gap(mark) - fee * capital` when that is positive.
 
 ## Manager pay
 
@@ -70,4 +67,4 @@ Shares are a pro rata claim on every position, fee and idle balance. A deposit a
 
 ## Parameters under test
 
-Fee tier 0.05%. Reference half-width 20%. Epoch 7 days. Rule volatility 60% a year. `k`, the two horizons, `tau` and the spot tolerance are chosen by the runs described in `BAR.md`.
+Fee tier 0.05%. Reference half-width 20%. Epoch 7 days. `tau`, the spot tolerance and the fee-credit scale are chosen by the runs described in `BAR.md`.

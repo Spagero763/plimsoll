@@ -5,6 +5,8 @@ from clmath import quadratic, range_around, sqrt_at, value
 
 DAY = 86400
 YEAR = 365 * DAY
+MIN_SQRT = sqrt_at(-887272)
+MAX_SQRT = sqrt_at(887272)
 
 
 @dataclass(frozen=True)
@@ -15,10 +17,6 @@ class Params:
     epoch: int = 7 * DAY
     twap: int = 1800
     ema: bool = False
-    sigma: float = 0.60
-    k: float = 3.0
-    reposition_horizon: int = 7 * DAY
-    liquidation_horizon: int = 6 * 3600
     spot_tolerance: float = 0.003
 
 
@@ -48,27 +46,19 @@ def gap(ref, book, s):
     return ref.value(s) - book.value(s)
 
 
-def band(p, horizon):
-    """Multiplier on sqrt price for a k-sigma move over the horizon."""
-    return math.exp(0.5 * p.k * p.sigma * math.sqrt(horizon / YEAR))
-
-
-def worst_gap(ref, book, mark, u):
-    """Largest gap anywhere in [mark / u, mark * u], holding the book still and ignoring
-    fees it has yet to earn. The gap is a quadratic in sqrt price between range edges, so
-    the maximum sits on an edge, an end of the band, or a vertex."""
-    lo, hi = mark / u, mark * u
+def worst_gap(ref, book, lo=MIN_SQRT, hi=MAX_SQRT):
+    """Largest gap at any sqrt price in [lo, hi], holding the book still and ignoring fees it
+    has yet to earn. Between range edges the gap is a quadratic in sqrt price, so the maximum
+    sits on an edge, an end of the interval, or a vertex. Over every price it is finite: far
+    above every range both sides are all token1 and the gap is flat, far below both are all
+    token0 and it shrinks with the price."""
     cuts = [lo, hi]
-    for e in book.edges():
-        if lo < e < hi:
-            cuts.append(e)
-    for e in (ref.sa, ref.sb):
+    for e in book.edges() + [ref.sa, ref.sb]:
         if lo < e < hi:
             cuts.append(e)
     cuts.sort()
     worst = max(gap(ref, book, c) for c in cuts)
-    for i in range(len(cuts) - 1):
-        p, q = cuts[i], cuts[i + 1]
+    for p, q in zip(cuts, cuts[1:]):
         if q <= p:
             continue
         mid = 0.5 * (p + q)
@@ -83,13 +73,8 @@ def worst_gap(ref, book, mark, u):
 
 
 def reposition_ok(p, bond, ref, book, mark, spot):
-    if abs(spot / mark - 1) > p.spot_tolerance:
-        return False
-    return bond >= worst_gap(ref, book, mark, band(p, p.reposition_horizon))
-
-
-def liquidatable(p, bond, ref, book, mark):
-    return bond < worst_gap(ref, book, mark, band(p, p.liquidation_horizon))
+    """The bond has to cover the new book at every price, not only near the mark."""
+    return abs(spot / mark - 1) <= p.spot_tolerance and bond >= worst_gap(ref, book)
 
 
 class Credit:

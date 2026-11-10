@@ -32,16 +32,17 @@ def gbm(seed, steps, dt, sigma, jump_rate=0.0, jump_size=0.0, gap=0.0):
 
 
 def tape_blocks():
-    """The real tape as [(block, [sqrt price after each swap in that block])], raw token units."""
+    """The real tape as [(block, [(sqrt price after the swap, pool liquidity in range)])],
+    in raw token units."""
     out = []
     with gzip.open(TAPE, "rt") as f:
         for row in csv.DictReader(f):
             b = int(row["block"])
-            s = int(row["sqrtPriceX96"]) / Q96
+            swap = (int(row["sqrtPriceX96"]) / Q96, float(row["liquidity"]))
             if out and out[-1][0] == b:
-                out[-1][1].append(s)
+                out[-1][1].append(swap)
             else:
-                out.append((b, [s]))
+                out.append((b, [swap]))
     return out
 
 

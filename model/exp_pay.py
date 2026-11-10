@@ -1,6 +1,5 @@
-"""Bar D on the real tape, in daily epochs. Usage: python3 exp_pay.py K REPOSITION_DAYS LIQUIDATION_HOURS"""
+"""Bar D on the real tape, in daily epochs. Usage: python3 exp_pay.py"""
 import os
-import sys
 
 from paths import tape_blocks
 from policies import Churn, Passive, Static
@@ -34,8 +33,8 @@ def bps(x):
     return f"{1e4 * x:.1f}"
 
 
-def main(k, rep, liq):
-    p = Params(k=k, epoch=DAY, reposition_horizon=rep * DAY, liquidation_horizon=liq * 3600)
+def main():
+    p = Params(epoch=DAY)
     tape = days(tape_blocks())
     runs = {name: [run_blocks(p, day, make(), bond_factor=f) for day in tape] for name, make, f in BOOKS}
 
@@ -52,9 +51,10 @@ def main(k, rep, liq):
         )
 
     lines = [
-        f"# Manager pay on the real tape (k={k:g}, reposition {rep} d, liquidation {liq} h)",
+        "# Manager pay on the real tape",
         "",
-        "Seven daily epochs, share 20%. Amounts in bps of capital. The fee-credit scale and the hurdle",
+        "Seven daily epochs, share 20%. Amounts in bps of capital, for a vault small enough not to move",
+        "the pool: the whole pool collected about 6,700 USDC in fees that week. The fee-credit scale and the hurdle",
         f"are fitted on days 1 to {FIT_DAYS} and judged on the rest.",
         "",
         f"Fitted scale on the block-sampled credit: {scale:.3f}. Fitted hurdle: {bps(hurdle)} bps a day.",
@@ -105,8 +105,8 @@ def main(k, rep, liq):
         "",
         "## Every book, whole week",
         "",
-        "| book | bond | fees | excess over reference | taken from bond | liquidated days | moves | pay P1 | pay P2 | pay P4 | days below reference with pay |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| book | bond | fees | excess over reference | taken from bond | moves | pay P1 | pay P2 | pay P4 | days below reference with pay |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name, _, _ in BOOKS:
         rs = runs[name]
@@ -114,16 +114,35 @@ def main(k, rep, liq):
         lines.append(
             f"| {name} | {bps(max(r.bond for r in rs))} | {bps(sum(r.fees for r in rs))} | "
             f"{bps(-sum(r.gap_mark for r in rs))} | {bps(sum(r.paid for r in rs))} | "
-            f"{sum(r.liquidated for r in rs)} | {sum(r.moves for r in rs)} | "
+            f"{sum(r.moves for r in rs)} | "
             + " | ".join(bps(sum(pays(r)[i] for r in rs)) for i in range(3))
             + f" | {paid_below} |"
         )
 
-    lines += ["", "## Day by day", "", "| book | day | fees | excess | taken from bond | moves | refused | liquidated |", "|---|---|---|---|---|---|---|---|"]
+    lines += [
+        "",
+        "## The same week for a vault that is not small",
+        "",
+        "Above, the vault is a price taker. Here it only takes its share of the fees the pool really",
+        "collected, as if it had brought no extra volume. The truth for a vault of this size lies between.",
+        "Whole week, bps of capital.",
+        "",
+        "| book | capital, USDC | fees as price taker | fees shared | excess as price taker | excess shared | taken from bond, shared |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for name, make, f in BOOKS:
+        for dollars in (10_000, 100_000, 1_000_000):
+            rs = [run_blocks(p, day, make(), capital=dollars * 1e6, bond_factor=f, shared=True) for day in tape]
+            lines.append(
+                f"| {name} | {dollars:,} | {bps(sum(r.fees for r in runs[name]))} | {bps(sum(r.fees for r in rs))} | "
+                f"{bps(-sum(r.gap_mark for r in runs[name]))} | {bps(-sum(r.gap_mark for r in rs))} | {bps(sum(r.paid for r in rs))} |"
+            )
+
+    lines += ["", "## Day by day", "", "| book | day | fees | excess | taken from bond | moves | refused |", "|---|---|---|---|---|---|---|"]
     for name, _, _ in BOOKS:
         for i, r in enumerate(runs[name]):
             lines.append(
-                f"| {name} | {i + 1} | {bps(r.fees)} | {bps(-r.gap_mark)} | {bps(r.paid)} | {r.moves} | {r.rejected} | {'yes' if r.liquidated else ''} |"
+                f"| {name} | {i + 1} | {bps(r.fees)} | {bps(-r.gap_mark)} | {bps(r.paid)} | {r.moves} | {r.rejected} |"
             )
 
     with open(os.path.join(HERE, "results", "pay_tape.md"), "w") as f:
@@ -132,4 +151,4 @@ def main(k, rep, liq):
 
 
 if __name__ == "__main__":
-    main(float(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
+    main()

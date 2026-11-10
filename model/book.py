@@ -37,17 +37,25 @@ class Book:
             b.legs.append(c)
         return b
 
-    def accrue(self, s0, s1, k):
-        """Fees for a pool move s0 -> s1 as a price taker. k = fee / (1 - fee)."""
+    def accrue(self, s0, s1, k, others=None):
+        """Fees for a pool move s0 -> s1. k = fee / (1 - fee). With others unset the vault is a
+        price taker: the move happens as recorded and every unit of its liquidity earns on it.
+        With others set to the liquidity that was really in range, the fees that were really
+        paid are shared instead, as if the vault's presence had brought no extra volume."""
+        share = 1.0
+        if others is not None:
+            mid = 0.5 * (s0 + s1)
+            mine = sum(leg.liq for leg in self.legs if leg.sa <= mid <= leg.sb)
+            share = others / (others + mine) if mine else 1.0
         for leg in self.legs:
             a = min(max(s0, leg.sa), leg.sb)
             b = min(max(s1, leg.sa), leg.sb)
             if b > a:
-                f = k * leg.liq * (b - a)
+                f = share * k * leg.liq * (b - a)
                 leg.f1 += f
                 self.earned1 += f
             elif b < a:
-                f = k * leg.liq * (1 / b - 1 / a)
+                f = share * k * leg.liq * (1 / b - 1 / a)
                 leg.f0 += f
                 self.earned0 += f
 

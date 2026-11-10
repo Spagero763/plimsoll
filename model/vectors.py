@@ -51,12 +51,13 @@ def main():
     body = b""
     for _ in range(COUNT):
         mark, ref, legs, held0, held1 = integer_case(rng)
-        u = int(math.exp(rng.uniform(0.002, 0.2)) * fixed.Q96)
+        u = math.exp(rng.uniform(0.002, 0.2))
+        lo, hi = int(mark / u), int(mark * u)
         bond = rng.randrange(0, CAPITAL // 5)
         allowance = CAPITAL // 2000
         iref = (ref[0], ref[3], ref[4])
         book = fixed.Book([(liq, sa, sb) for liq, _, _, sa, sb in legs], held0, held1)
-        fields = [mark, u, *iref]
+        fields = [mark, lo, hi, *iref]
         for leg in book.legs:
             fields += leg
         fields += [
@@ -68,7 +69,8 @@ def main():
             book.value(mark, True),
             fixed.gap(iref, book, mark, False),
             fixed.gap(iref, book, mark, True),
-            fixed.worst_gap(iref, book, mark, u),
+            fixed.worst_gap(iref, book, lo, hi),
+            fixed.worst_gap(iref, book),
             fixed.settle(bond, iref, book, mark, allowance),
         ]
         body += b"".join(word(f) for f in fields)

@@ -97,9 +97,12 @@ def _curve(liq, sa, sb, s):
     return -((liq << 96) // sb), liq
 
 
-def worst_gap(ref, book, mark, u):
-    """u is the band multiplier on sqrt price, Q96."""
-    lo, hi = mark * Q96 // u, mul_div(mark, u, Q96, True)
+MIN_SQRT = 4295128739
+MAX_SQRT = 1461446703485210103287273052203988822378723970342
+
+
+def worst_gap(ref, book, lo=MIN_SQRT, hi=MAX_SQRT - 1):
+    """Largest gap at any sqrt price in [lo, hi]. The default is every price a pool can have."""
     cuts = {lo, hi}
     for _, sa, sb in book.legs + [ref]:
         for e in (sa, sb):

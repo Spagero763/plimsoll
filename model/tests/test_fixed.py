@@ -67,11 +67,16 @@ class Agreement(unittest.TestCase):
 
     def test_worst_gap_matches_the_float_model(self):
         rng = random.Random(12)
-        for _ in range(10_000):
+        for i in range(10_000):
             mark, iref, ibook, fref, fbook = case(rng)
-            u = math.exp(rng.uniform(0.002, 0.2))
-            got = fixed.worst_gap(iref, ibook, mark, int(u * fixed.Q96))
-            want = rules.worst_gap(fref, fbook, mark / fixed.Q96, u)
+            if i % 2:
+                got = fixed.worst_gap(iref, ibook)
+                want = rules.worst_gap(fref, fbook, fixed.MIN_SQRT / fixed.Q96, (fixed.MAX_SQRT - 1) / fixed.Q96)
+            else:
+                u = math.exp(rng.uniform(0.002, 0.2))
+                lo, hi = int(mark / u), int(mark * u)
+                got = fixed.worst_gap(iref, ibook, lo, hi)
+                want = rules.worst_gap(fref, fbook, lo / fixed.Q96, hi / fixed.Q96)
             self.assertAlmostEqual(got, want, delta=TOLERANCE)
 
     def test_rounding_never_favours_the_receiver(self):

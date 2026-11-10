@@ -44,18 +44,30 @@ contract MarginMathFuzz is Test {
         band = Q96 + Q96 * bound(s.bandBps, 1, 5000) / 10_000;
     }
 
-    function testFuzz_noPriceInTheBandBeatsWorstGap(Seed memory s, uint256 pick) public pure {
-        (Leg memory ref, Book memory book, uint160 mark, uint256 band) = _build(s);
-        uint256 lo = FullMath.mulDiv(mark, Q96, band);
-        uint256 hi = FullMath.mulDivRoundingUp(mark, band, Q96);
-        uint160 at = uint160(bound(pick, lo, hi));
-        assertGe(MarginMath.worstGap(ref, book, mark, band) + _dust(at), MarginMath.gap(ref, book, at, true));
+    function _interval(uint160 mark, uint256 band) internal pure returns (uint256 lo, uint256 hi) {
+        lo = FullMath.mulDiv(mark, Q96, band);
+        hi = FullMath.mulDivRoundingUp(mark, band, Q96);
     }
 
-    function testFuzz_widerBandNeverNeedsLess(Seed memory s, uint16 extraBps) public pure {
+    function testFuzz_noPriceInTheIntervalBeatsWorstGap(Seed memory s, uint256 pick) public pure {
         (Leg memory ref, Book memory book, uint160 mark, uint256 band) = _build(s);
-        uint256 wider = band + Q96 * bound(extraBps, 1, 5000) / 10_000;
-        assertGe(MarginMath.worstGap(ref, book, mark, wider) + _dust(uint160(FullMath.mulDivRoundingUp(mark, wider, Q96))), MarginMath.worstGap(ref, book, mark, band));
+        (uint256 lo, uint256 hi) = _interval(mark, band);
+        uint160 at = uint160(bound(pick, lo, hi));
+        assertGe(MarginMath.worstGap(ref, book, lo, hi) + _dust(at), MarginMath.gap(ref, book, at, true));
+    }
+
+    function testFuzz_noPriceAnywhereBeatsTheRequirement(Seed memory s, uint256 pick) public pure {
+        (Leg memory ref, Book memory book,,) = _build(s);
+        uint160 at = uint160(bound(pick, TickMath.MIN_SQRT_PRICE, TickMath.getSqrtPriceAtTick(400_000)));
+        assertGe(MarginMath.requirement(ref, book) + _dust(at), MarginMath.gap(ref, book, at, true));
+    }
+
+    function testFuzz_widerIntervalNeverNeedsLess(Seed memory s, uint16 extraBps) public pure {
+        (Leg memory ref, Book memory book, uint160 mark, uint256 band) = _build(s);
+        (uint256 lo, uint256 hi) = _interval(mark, band);
+        (uint256 lo2, uint256 hi2) = _interval(mark, band + Q96 * bound(extraBps, 1, 5000) / 10_000);
+        assertGe(MarginMath.worstGap(ref, book, lo2, hi2) + _dust(uint160(hi2)), MarginMath.worstGap(ref, book, lo, hi));
+        assertGe(MarginMath.requirement(ref, book) + _dust(uint160(hi2)), MarginMath.worstGap(ref, book, lo2, hi2));
     }
 
     function testFuzz_bookInTheReferenceRangeOwesNothing(Seed memory s, uint256 pick) public pure {
@@ -63,10 +75,12 @@ contract MarginMathFuzz is Test {
         Book memory book;
         book.legs = new Leg[](1);
         book.legs[0] = ref;
-        uint160 at = uint160(bound(pick, FullMath.mulDiv(mark, Q96, band), FullMath.mulDivRoundingUp(mark, band, Q96)));
+        (uint256 lo, uint256 hi) = _interval(mark, band);
+        uint160 at = uint160(bound(pick, lo, hi));
         assertLe(MarginMath.gap(ref, book, at, true), _dust(at));
         assertLe(MarginMath.gap(ref, book, at, false), 0);
-        assertLe(MarginMath.worstGap(ref, book, mark, band), _dust(uint160(FullMath.mulDivRoundingUp(mark, band, Q96))));
+        assertLe(MarginMath.worstGap(ref, book, lo, hi), _dust(uint160(hi)));
+        assertLe(MarginMath.requirement(ref, book), _dust(ref.sqrtUpper));
         assertEq(MarginMath.settlement(type(uint128).max, ref, book, mark, 0), 0);
     }
 

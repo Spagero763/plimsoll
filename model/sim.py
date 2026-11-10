@@ -4,16 +4,16 @@ from collections import deque, namedtuple
 
 from book import Book
 from clmath import amounts
-from rules import Credit, band, gap, settle, strike, worst_gap
+from rules import Credit, gap, reposition_ok, settle, strike, worst_gap
 
 Result = namedtuple(
     "Result",
-    "bond gap_mark gap_true paid residual fees credit moves rejected liquidated steps",
+    "bond gap_mark gap_true paid residual fees credit moves rejected steps",
 )
 
 
 class Vault:
-    """One epoch of a managed vault: reference, book, bond, and the two checks the hook runs."""
+    """One epoch of a managed vault: reference, book, bond, and the check the hook runs."""
 
     def __init__(self, p, policy, spot, mark, capital, bond_factor):
         self.p = p
@@ -22,31 +22,22 @@ class Vault:
         self.ref = strike(p, capital, mark)
         self.book = Book(*amounts(self.ref.liq, self.ref.sa, self.ref.sb, spot))
         policy.open(self.book, spot, p, self.ref)
-        self.u_rep = band(p, p.reposition_horizon)
-        self.u_liq = band(p, p.liquidation_horizon)
-        self.bond = bond_factor * worst_gap(self.ref, self.book, mark, self.u_rep)
+        self.bond = bond_factor * worst_gap(self.ref, self.book)
         self.credit = Credit(p, self.ref, spot)
         self.moves = self.rejected = 0
-        self.liquidated = False
 
     def step(self, spot, mark, trade_at=None):
-        """Keeper first, then the manager. False once the vault has been liquidated."""
-        if self.bond < worst_gap(self.ref, self.book, mark, self.u_liq):
-            self.liquidated = True
-            return False
         want = self.policy.target(self.book, spot, self.p)
         if want:
             at = trade_at or spot
             trial = self.book.copy()
             trial.move(*want, at, self.p.spacing)
-            near = abs(at / mark - 1) <= self.p.spot_tolerance
-            if near and self.bond >= worst_gap(self.ref, trial, mark, self.u_rep):
+            if reposition_ok(self.p, self.bond, self.ref, trial, mark, at):
                 self.book = trial
                 self.policy.accept(spot)
                 self.moves += 1
             else:
                 self.rejected += 1
-        return True
 
     def close(self, mark, true, steps):
         c = self.capital
@@ -62,7 +53,6 @@ class Vault:
             self.credit.value(mark) / c,
             self.moves,
             self.rejected,
-            self.liquidated,
             steps,
         )
 
@@ -92,8 +82,9 @@ class Mark:
 
 def run_epoch(p, path, dt, policy, capital=1_000_000.0, bond_factor=1.0, spot_shock=None):
     """One epoch along a true sqrt-price path on a uniform grid. The pool trails the true
-    price inside the no-arbitrage band and the mark is the geometric mean of the last
-    window of pool prices. Amounts come back as fractions of capital."""
+    price inside the no-arbitrage band. The mark is either the geometric mean of the last
+    window of pool prices or, with p.ema, the smoothed price the contract keeps. Amounts
+    come back as fractions of capital."""
     k = p.fee / (1 - p.fee)
     floor, ceil = math.sqrt(1 - p.fee), 1 / math.sqrt(1 - p.fee)
     window = max(1, p.twap // dt)
@@ -119,18 +110,19 @@ def run_epoch(p, path, dt, policy, capital=1_000_000.0, bond_factor=1.0, spot_sh
             logs.append(lp)
             mark = math.exp(total / window)
         vault.credit.update(pool)
-        if not vault.step(pool, mark, pool * spot_shock if spot_shock else None):
-            break
+        vault.step(pool, mark, pool * spot_shock if spot_shock else None)
     return vault.close(mark, path[i], i)
 
 
-def run_blocks(p, blocks, policy, capital=1_000_000.0, bond_factor=1.0):
-    """One epoch over recorded swaps. blocks is a list of (block number, [sqrt price after
-    each swap in the block]). The vault is a price taker. The mark at a block is built from
-    prices earlier blocks ended on, so it never includes the block being processed."""
+def run_blocks(p, blocks, policy, capital=1_000_000.0, bond_factor=1.0, shared=False):
+    """One epoch over recorded swaps, as produced by paths.tape_blocks. The price path is
+    taken as recorded. With shared unset the vault is a price taker, which is right for a
+    vault small against the pool. With shared set it only takes its share of the fees that
+    were really paid, which is the floor for a vault of the given capital. The mark at a
+    block is built from prices earlier blocks ended on."""
     k = p.fee / (1 - p.fee)
     t0, first = blocks[0]
-    pool = first[0]
+    pool = first[0][0]
     oracle = Mark(p.twap, t0, pool)
     mark = pool
     smooth, last = math.log(pool), t0
@@ -143,12 +135,11 @@ def run_blocks(p, blocks, policy, capital=1_000_000.0, bond_factor=1.0):
             mark = math.exp(smooth)
         else:
             mark = oracle.read(t)
-        for s in prices:
-            vault.book.accrue(pool, s, k)
+        for s, others in prices:
+            vault.book.accrue(pool, s, k, others if shared else None)
             pool = s
         n += 1
         oracle.push(t, pool)
         vault.credit.update(pool)
-        if not vault.step(pool, mark):
-            break
+        vault.step(pool, mark)
     return vault.close(mark if p.ema else oracle.read(t), pool, n)

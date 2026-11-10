@@ -10,7 +10,7 @@ from book import Book
 from clmath import amounts, liquidity_for, quadratic, range_around, sqrt_at, tick_at, value
 from paths import START, gbm
 from policies import Passive, Recentre, Static
-from rules import Params, band, gap, strike, worst_gap
+from rules import Params, gap, strike, worst_gap
 from sim import run_epoch
 
 P = Params()
@@ -91,27 +91,62 @@ class Margin(unittest.TestCase):
         for _ in range(200):
             spot = START * math.exp(rng.uniform(-0.2, 0.2))
             ref, book = random_book(rng, spot, 1e6)
-            u = math.exp(rng.uniform(0.005, 0.25))
+            u = math.exp(rng.uniform(0.005, 0.6))
             scan = max(gap(ref, book, spot * u ** (j / 2000 - 1)) for j in range(4001))
-            exact = worst_gap(ref, book, spot, u)
+            exact = worst_gap(ref, book, spot / u, spot * u)
             self.assertGreaterEqual(exact, scan - 1e-6)
             self.assertLess(exact - scan, 1.0)
 
+    def test_no_price_anywhere_beats_the_requirement(self):
+        rng = random.Random(5)
+        for _ in range(200):
+            spot = START * math.exp(rng.uniform(-0.2, 0.2))
+            ref, book = random_book(rng, spot, 1e6)
+            need = worst_gap(ref, book)
+            for _ in range(200):
+                s = spot * math.exp(rng.uniform(-12, 12))
+                self.assertLessEqual(gap(ref, book, s), need + 1e-6)
+
     def test_narrower_books_need_more_bond(self):
         ref = strike(P, 1e6, START)
-        u = band(P, P.reposition_horizon)
         needs = []
         for width in (0.10, 0.05, 0.02, 0.01, 0.005):
             book = Book(*amounts(ref.liq, ref.sa, ref.sb, START))
             book.move(*range_around(START, width, P.spacing), START, P.spacing)
-            needs.append(worst_gap(ref, book, START, u))
+            needs.append(worst_gap(ref, book))
         self.assertEqual(needs, sorted(needs))
 
-    def test_bond_at_least_what_settlement_takes_without_fees(self):
-        for seed in range(20):
-            path = gbm(seed, 2016, 300, 0.6)
-            r = run_epoch(P, path, 300, Static(0.02))
-            self.assertLessEqual(r.paid, r.bond + 1e-12)
+    def test_requirement_is_capped_whatever_the_book(self):
+        ref = strike(P, 1e6, START)
+        x, y = amounts(ref.liq, ref.sa, ref.sb, START)
+        worst = 0.0
+        for width in (0.0005, 0.002, 0.01, 0.1, 0.19):
+            for shift in (-0.15, -0.03, 0.0, 0.03, 0.15):
+                book = Book(x, y)
+                book.move(*range_around(START * math.exp(shift), width, P.spacing), START, P.spacing)
+                worst = max(worst, worst_gap(ref, book))
+        for book in (Book(x + y / START**2, 0.0), Book(0.0, y + x * START**2)):
+            worst = max(worst, worst_gap(ref, book))
+        self.assertLess(worst, 0.05 * 1e6)
+        self.assertGreater(worst, 0.04 * 1e6)
+
+    def test_a_book_at_least_as_wide_as_the_reference_needs_nothing(self):
+        ref = strike(P, 1e6, START)
+        for width in (0.2, 0.35, 1.0):
+            book = Book(*amounts(ref.liq, ref.sa, ref.sb, START))
+            lo, hi = range_around(START, width, P.spacing)
+            book.move(min(lo, ref.lo), max(hi, ref.hi), START, P.spacing)
+            self.assertLess(worst_gap(ref, book), 1.0)
+
+    def test_the_bond_covers_every_settlement(self):
+        worlds = (dict(sigma=0.6), dict(sigma=1.5), dict(sigma=0.6, jump_rate=5.0, jump_size=0.08, gap=0.4))
+        for world in worlds:
+            for seed in range(12):
+                for policy in (Static(0.005), Static(0.05), Recentre(0.01), Recentre(0.002)):
+                    for factor in (1.0, 2.5):
+                        r = run_epoch(P, gbm(seed, 2016, 300, **world), 300, policy, bond_factor=factor)
+                        self.assertLessEqual(r.gap_mark, r.bond + 1e-9)
+                        self.assertAlmostEqual(r.paid, max(0.0, r.gap_mark - P.fee), delta=1e-12)
 
     def test_recentring_is_refused_once_the_bond_is_spent(self):
         refused = sum(run_epoch(P, gbm(s, 2016, 300, 1.0), 300, Recentre(0.005)).rejected for s in range(10))
@@ -120,7 +155,7 @@ class Margin(unittest.TestCase):
     def test_passive_epoch_pays_nothing(self):
         r = run_epoch(P, gbm(5, 2016, 300, 0.6), 300, Passive())
         self.assertEqual(r.paid, 0.0)
-        self.assertFalse(r.liquidated)
+        self.assertEqual(r.bond, 0.0)
 
 
 if __name__ == "__main__":

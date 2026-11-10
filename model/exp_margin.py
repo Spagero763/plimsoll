@@ -1,10 +1,6 @@
-"""Bar B. Usage:
-    python3 exp_margin.py tune
-    python3 exp_margin.py validate K REPOSITION_DAYS LIQUIDATION_HOURS
-"""
-import itertools
+"""Bar B for the rule as shipped: the bond covers the worst gap at every price.
+Held-out seeds only. Usage: python3 exp_margin.py"""
 import os
-import sys
 from multiprocessing import Pool
 
 from paths import bootstrap, gbm, tape_log_returns
@@ -17,17 +13,17 @@ DT = 300
 STEPS = 7 * DAY // DT
 WIDTHS = (0.005, 0.01, 0.02, 0.05, 0.10)
 ALLOW = 0.0005
-GRID = list(itertools.product((2.0, 3.0, 4.0), (1, 3, 7), (1, 6)))
-TUNE = range(0, 400)
-HELD_OUT = range(10_000, 10_400)
+SEEDS = range(10_000, 10_400)
+BOOKS = [("static", 1.0), ("recentre", 1.0), ("recentre", 1.5), ("recentre", 3.0)]
 
 WORLDS = {
     "vol 40%": dict(sigma=0.4),
     "vol 60%": dict(sigma=0.6),
     "vol 100%": dict(sigma=1.0),
     "jumps": dict(sigma=0.6, jump_rate=3.0, jump_size=0.04, gap=0.0953),
+    "crash": dict(sigma=0.6, gap=0.5108),
+    "tape bootstrap": None,
 }
-GATED = ("vol 40%", "vol 60%", "tape bootstrap")
 
 _returns = None
 
@@ -41,49 +37,37 @@ def path_for(world, seed):
     return gbm(seed, STEPS, DT, **WORLDS[world])
 
 
-def policy_for(kind, width):
-    return Recentre(width) if kind.startswith("recentre") else Static(width)
-
-
 def cell(job):
-    k, rep, liq, world, kind, width, seeds = job
-    p = Params(k=k, reposition_horizon=rep * DAY, liquidation_horizon=liq * 3600)
-    factor = 2.0 if kind.endswith("x2") else 1.0
-    n = liquidated = short_true = short_mark = 0
-    worst_true = []
-    bond = paid = fees = moves = 0.0
-    for seed in seeds:
-        r = run_epoch(p, path_for(world, seed), DT, policy_for(kind, width), bond_factor=factor)
+    world, kind, factor, width = job
+    p = Params()
+    n = short_true = short_mark = slashed = 0
+    worst_true = bond = paid = fees = moves = refused = 0.0
+    for seed in SEEDS:
+        policy = Recentre(width) if kind == "recentre" else Static(width)
+        r = run_epoch(p, path_for(world, seed), DT, policy, bond_factor=factor)
         n += 1
-        liquidated += r.liquidated
         over = r.residual - ALLOW
         if over > 0:
             short_true += 1
-            worst_true.append(over)
-        if r.gap_mark - ALLOW - r.bond > 0:
-            short_mark += 1
+            worst_true = max(worst_true, over)
+        short_mark += r.gap_mark - ALLOW - r.bond > 1e-12
+        slashed += r.paid > 0
         bond += r.bond
         paid += r.paid
         fees += r.fees
         moves += r.moves
-    worst_true.sort()
-    tail = worst_true[-1] if worst_true and len(worst_true) / n > 0.001 else 0.0
-    return job[:6], dict(
-        n=n,
+        refused += r.rejected
+    return job, dict(
         bond=bond / n,
-        liquidated=liquidated / n,
         short_true=short_true / n,
-        tail_true=tail,
+        worst_true=worst_true,
         short_mark=short_mark / n,
+        slashed=slashed / n,
         paid=paid / n,
         fees=fees / n,
         moves=moves / n,
+        refused=refused / n,
     )
-
-
-def run(jobs):
-    with Pool() as pool:
-        return dict(pool.imap_unordered(cell, jobs, chunksize=4))
 
 
 def pct(x):
@@ -94,80 +78,40 @@ def bps(x):
     return f"{1e4 * x:.1f}"
 
 
-def tune():
-    kinds = ("static", "recentre")
-    jobs = [
-        (k, rep, liq, world, kind, w, TUNE)
-        for (k, rep, liq) in GRID
-        for world in ("vol 40%", "vol 60%")
-        for kind in kinds
-        for w in WIDTHS
-    ]
-    out = run(jobs)
+def main():
+    jobs = [(w, kind, f, width) for w in WORLDS for kind, f in BOOKS for width in WIDTHS]
+    with Pool() as pool:
+        out = dict(pool.imap_unordered(cell, jobs, chunksize=2))
     lines = [
-        "# Margin grid, tuning seeds 0 to 399",
+        "# Bond rule on held-out seeds 10,000 to 10,399",
         "",
-        "One row per grid point. Worst case over the ten policies and the two gated volatilities.",
-        "B4 is static books only, at 60% volatility.",
-        "",
-        "| k | reposition days | liquidation hours | bond for static 10% | bond for static 1% | B1 uncovered at true price | B1m uncovered at mark | B4 static liquidated | B2 | B4 |",
-        "|---|---|---|---|---|---|---|---|---|---|",
-    ]
-    for k, rep, liq in GRID:
-        rows = {key: v for key, v in out.items() if key[:3] == (k, rep, liq)}
-        b10 = rows[(k, rep, liq, "vol 60%", "static", 0.10)]["bond"]
-        b1 = rows[(k, rep, liq, "vol 60%", "static", 0.01)]["bond"]
-        true = max(v["short_true"] for v in rows.values())
-        mark = max(v["short_mark"] for v in rows.values())
-        liqd = max(v["liquidated"] for key, v in rows.items() if key[3] == "vol 60%" and key[4] == "static")
-        lines.append(
-            f"| {k:g} | {rep} | {liq} | {pct(b10)} | {pct(b1)} | {pct(true)} | {pct(mark)} | {pct(liqd)} | "
-            f"{'pass' if b10 <= 0.20 else 'fail'} | {'pass' if liqd <= 0.05 else 'fail'} |"
-        )
-    write("margin_tuning.md", lines)
-
-
-def validate(k, rep, liq):
-    kinds = ("static", "recentre", "recentre x2")
-    worlds = list(WORLDS) + ["tape bootstrap"]
-    jobs = [(k, rep, liq, world, kind, w, HELD_OUT) for world in worlds for kind in kinds for w in WIDTHS]
-    out = run(jobs)
-    lines = [
-        f"# Margin rule on held-out seeds 10,000 to 10,399 (k={k:g}, reposition {rep} d, liquidation {liq} h)",
-        "",
-        "Amounts in bps of managed capital unless marked. Uncovered means depositors end more than 5 bps",
-        "below the reference after the bond has paid. Tail is the largest uncovered amount when more than",
-        "0.1% of epochs are uncovered.",
+        "The bond must cover the worst gap at every price, checked when the seat is taken and at every",
+        "reposition. Weekly epochs on a 5-minute grid. Amounts in bps of managed capital unless marked.",
+        "Uncovered means depositors end more than 5 bps below the reference after the bond has paid.",
+        "The crash world adds one 40% drop to 60% volatility.",
         "",
     ]
-    for world in worlds:
-        gated = "gated" if world in GATED else "reported only"
+    for world in WORLDS:
         lines += [
-            f"## {world} ({gated})",
+            f"## {world}",
             "",
-            "| policy | bond | liquidated | uncovered at true price | tail | uncovered at mark | mean paid from bond | mean fees | moves |",
-            "|---|---|---|---|---|---|---|---|---|",
+            "| book | bond | uncovered at mark | uncovered at true price | largest at true price | epochs with a payment | mean paid | mean fees | moves | refused moves |",
+            "|---|---|---|---|---|---|---|---|---|---|",
         ]
-        for kind in kinds:
-            for w in WIDTHS:
-                v = out[(k, rep, liq, world, kind, w)]
+        for kind, f in BOOKS:
+            for width in WIDTHS:
+                v = out[(world, kind, f, width)]
+                label = f"{kind} {width:.1%}" + (f", {f:g}x bond" if f != 1.0 else "")
                 lines.append(
-                    f"| {kind} {w:.1%} | {pct(v['bond'])} | {pct(v['liquidated'])} | {pct(v['short_true'])} | "
-                    f"{bps(v['tail_true'])} | {pct(v['short_mark'])} | {bps(v['paid'])} | {bps(v['fees'])} | {v['moves']:.1f} |"
+                    f"| {label} | {pct(v['bond'])} | {pct(v['short_mark'])} | {pct(v['short_true'])} | "
+                    f"{bps(v['worst_true'])} | {pct(v['slashed'])} | {bps(v['paid'])} | {bps(v['fees'])} | "
+                    f"{v['moves']:.1f} | {v['refused']:.0f} |"
                 )
         lines.append("")
-    write(f"margin_validation_k{k:g}_{rep}d_{liq}h.md", lines)
-
-
-def write(name, lines):
-    path = os.path.join(HERE, "results", name)
-    with open(path, "w") as f:
+    with open(os.path.join(HERE, "results", "margin_validation.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
     print("\n".join(lines))
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "tune":
-        tune()
-    else:
-        validate(float(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]))
+    main()

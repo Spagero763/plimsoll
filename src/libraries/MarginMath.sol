@@ -4,6 +4,7 @@ pragma solidity ^0.8.26;
 import {FullMath} from "v4-core/src/libraries/FullMath.sol";
 import {SqrtPriceMath} from "v4-core/src/libraries/SqrtPriceMath.sol";
 import {FixedPoint96} from "v4-core/src/libraries/FixedPoint96.sol";
+import {TickMath} from "v4-core/src/libraries/TickMath.sol";
 
 struct Leg {
     uint128 liquidity;
@@ -54,17 +55,22 @@ library MarginMath {
         return int256(value(ref, sqrtPrice, up)) - int256(value(book, sqrtPrice, !up));
     }
 
-    /// @notice Largest gap anywhere in [mark / band, mark * band], with the book held still.
+    /// @notice Largest gap at any price a pool can have, with the book held still.
+    /// @dev Finite: far above every range both sides are all token1 and the gap is flat, far
+    /// below both are all token0 and it shrinks with the price. A bond that covers this covers
+    /// the book on every price path.
+    function requirement(Leg memory ref, Book memory book) internal pure returns (int256) {
+        return worstGap(ref, book, TickMath.MIN_SQRT_PRICE, TickMath.MAX_SQRT_PRICE - 1);
+    }
+
+    /// @notice Largest gap at any sqrt price in [lo, hi], with the book held still.
     /// @dev Between range edges the gap is a quadratic in sqrt price, so the maximum sits on a
-    /// range edge, an end of the band, or the vertex of one piece.
-    function worstGap(Leg memory ref, Book memory book, uint160 mark, uint256 bandX96)
+    /// range edge, an end of the interval, or the vertex of one piece.
+    function worstGap(Leg memory ref, Book memory book, uint256 lo, uint256 hi)
         internal
         pure
         returns (int256 worst)
     {
-        uint256 lo = FullMath.mulDiv(mark, Q96, bandX96);
-        uint256 hi = FullMath.mulDivRoundingUp(mark, bandX96, Q96);
-
         uint256 n = book.legs.length;
         uint256[] memory cuts = new uint256[](2 * n + 4);
         cuts[0] = lo;
