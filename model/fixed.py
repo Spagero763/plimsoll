@@ -1,0 +1,126 @@
+"""The same rules in the integer arithmetic the contract uses. Sqrt prices are Q64.96.
+`up` rounds toward a larger result. Margin checks round the gap up; a payment rounds it down."""
+
+Q96 = 1 << 96
+MIN_TICK, MAX_TICK = -887272, 887272
+
+_FACTORS = (
+    0xFFF97272373D413259A46990580E213A,
+    0xFFF2E50F5F656932EF12357CF3C7FDCC,
+    0xFFE5CACA7E10E4E61C3624EAA0941CD0,
+    0xFFCB9843D60F6159C9DB58835C926644,
+    0xFF973B41FA98C081472E6896DFB254C0,
+    0xFF2EA16466C96A3843EC78B326B52861,
+    0xFE5DEE046A99A2A811C461F1969C3053,
+    0xFCBE86C7900A88AEDCFFC83B479AA3A4,
+    0xF987A7253AC413176F2B074CF7815E54,
+    0xF3392B0822B70005940C7A398E4B70F3,
+    0xE7159475A2C29B7443B29C7FA6E889D9,
+    0xD097F3BDFD2022B8845AD8F792AA5825,
+    0xA9F746462D870FDF8A65DC1F90E061E5,
+    0x70D869A156D2A1B890BB3DF62BAF32F7,
+    0x31BE135F97D08FD981231505542FCFA6,
+    0x9AA508B5B7A84E1C677DE54F3E99BC9,
+    0x5D6AF8DEDB81196699C329225EE604,
+    0x2216E584F5FA1EA926041BEDFE98,
+    0x48A170391F7DC42444E8FA2,
+)
+
+
+def sqrt_price_at_tick(tick):
+    t = abs(tick)
+    ratio = 0xFFFCB933BD6FAD37AA2D162D1A594001 if t & 1 else 1 << 128
+    for i, f in enumerate(_FACTORS):
+        if t & (2 << i):
+            ratio = (ratio * f) >> 128
+    if tick > 0:
+        ratio = ((1 << 256) - 1) // ratio
+    return (ratio >> 32) + (1 if ratio % (1 << 32) else 0)
+
+
+def mul_div(a, b, d, up=False):
+    return -(-a * b // d) if up else a * b // d
+
+
+def amount0(sa, sb, liq, up):
+    n = (liq << 96) * (sb - sa)
+    if up:
+        return -(-(-(-n // sb)) // sa)
+    return n // sb // sa
+
+
+def amount1(sa, sb, liq, up):
+    return mul_div(liq, sb - sa, Q96, up)
+
+
+def amounts(liq, sa, sb, s, up):
+    if s <= sa:
+        return amount0(sa, sb, liq, up), 0
+    if s >= sb:
+        return 0, amount1(sa, sb, liq, up)
+    return amount0(s, sb, liq, up), amount1(sa, s, liq, up)
+
+
+def quote(x, s, up):
+    return mul_div(mul_div(x, s, Q96, up), s, Q96, up)
+
+
+def value(liq, sa, sb, s, up):
+    x, y = amounts(liq, sa, sb, s, up)
+    return quote(x, s, up) + y
+
+
+class Book:
+    def __init__(self, legs, held0, held1):
+        """legs: (liquidity, sqrt lower, sqrt upper). held: fees owed plus undeployed tokens."""
+        self.legs = legs
+        self.held0 = held0
+        self.held1 = held1
+
+    def value(self, s, up):
+        v = quote(self.held0, s, up) + self.held1
+        for liq, sa, sb in self.legs:
+            v += value(liq, sa, sb, s, up)
+        return v
+
+
+def gap(ref, book, s, up):
+    return value(*ref, s, up) - book.value(s, not up)
+
+
+def _curve(liq, sa, sb, s):
+    """(coefficient on s^2 in token0 units, liquidity active at s) for one position."""
+    if s < sa:
+        return amount0(sa, sb, liq, False), 0
+    if s > sb:
+        return 0, 0
+    return -((liq << 96) // sb), liq
+
+
+def worst_gap(ref, book, mark, u):
+    """u is the band multiplier on sqrt price, Q96."""
+    lo, hi = mark * Q96 // u, mul_div(mark, u, Q96, True)
+    cuts = {lo, hi}
+    for _, sa, sb in book.legs + [ref]:
+        for e in (sa, sb):
+            if lo < e < hi:
+                cuts.add(e)
+    cuts = sorted(cuts)
+    worst = max(gap(ref, book, c, True) for c in cuts)
+    for p, q in zip(cuts, cuts[1:]):
+        mid = (p + q) // 2
+        a, active = _curve(*ref, mid)
+        a -= book.held0
+        for leg in book.legs:
+            la, ll = _curve(*leg, mid)
+            a -= la
+            active -= ll
+        if a < 0 and active > 0:
+            v = (active << 96) // -a
+            if p < v < q:
+                worst = max(worst, gap(ref, book, v, True))
+    return worst
+
+
+def settle(bond, ref, book, mark, allowance):
+    return min(bond, max(0, gap(ref, book, mark, False) - allowance))
