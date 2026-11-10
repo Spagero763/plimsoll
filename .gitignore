@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.log
+model/data/*.gz
+out/
+cache/
+broadcast/
+.env
