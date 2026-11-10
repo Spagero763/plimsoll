@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.26;
+
+import {Test} from "forge-std/Test.sol";
+import {TickMath} from "v4-core/src/libraries/TickMath.sol";
+import {FullMath} from "v4-core/src/libraries/FullMath.sol";
+import {MarginMath, Leg, Book} from "../src/libraries/MarginMath.sol";
+
+contract MarginMathFuzz is Test {
+    uint256 internal constant Q96 = 1 << 96;
+
+    /// Value arithmetic rounds a handful of times per position, and one unit of token0 lost to
+    /// rounding is worth the price in token1.
+    function _dust(uint160 sqrtPrice) internal pure returns (int256) {
+        return int256(32 * (1 + MarginMath.quote(1, sqrtPrice, true)));
+    }
+
+    struct Seed {
+        int24 markTick;
+        uint64 markOffset;
+        int24[3] lower;
+        uint16[3] width;
+        uint96[3] liquidity;
+        uint96 held0;
+        uint96 held1;
+        uint16 bandBps;
+    }
+
+    function _leg(int24 around, int24 lower, uint16 width, uint96 liquidity) internal pure returns (Leg memory) {
+        int24 lo = around + int24(bound(lower, -30_000, 30_000));
+        int24 hi = lo + int24(uint24(bound(width, 1, 30_000)));
+        return Leg(uint128(bound(liquidity, 1, type(uint96).max)), TickMath.getSqrtPriceAtTick(lo), TickMath.getSqrtPriceAtTick(hi));
+    }
+
+    function _build(Seed memory s) internal pure returns (Leg memory ref, Book memory book, uint160 mark, uint256 band) {
+        int24 tick = int24(bound(s.markTick, -300_000, 300_000));
+        mark = TickMath.getSqrtPriceAtTick(tick) + s.markOffset % 1e6;
+        ref = _leg(tick, s.lower[0], s.width[0], s.liquidity[0]);
+        book.legs = new Leg[](2);
+        book.legs[0] = _leg(tick, s.lower[1], s.width[1], s.liquidity[1]);
+        book.legs[1] = _leg(tick, s.lower[2], s.width[2], s.liquidity[2]);
+        book.held0 = s.held0;
+        book.held1 = s.held1;
+        band = Q96 + Q96 * bound(s.bandBps, 1, 5000) / 10_000;
+    }
+
+    function testFuzz_noPriceInTheBandBeatsWorstGap(Seed memory s, uint256 pick) public pure {
+        (Leg memory ref, Book memory book, uint160 mark, uint256 band) = _build(s);
+        uint256 lo = FullMath.mulDiv(mark, Q96, band);
+        uint256 hi = FullMath.mulDivRoundingUp(mark, band, Q96);
+        uint160 at = uint160(bound(pick, lo, hi));
+        assertGe(MarginMath.worstGap(ref, book, mark, band) + _dust(at), MarginMath.gap(ref, book, at, true));
+    }
+
+    function testFuzz_widerBandNeverNeedsLess(Seed memory s, uint16 extraBps) public pure {
+        (Leg memory ref, Book memory book, uint160 mark, uint256 band) = _build(s);
+        uint256 wider = band + Q96 * bound(extraBps, 1, 5000) / 10_000;
+        assertGe(MarginMath.worstGap(ref, book, mark, wider) + _dust(uint160(FullMath.mulDivRoundingUp(mark, wider, Q96))), MarginMath.worstGap(ref, book, mark, band));
+    }
+
+    function testFuzz_bookInTheReferenceRangeOwesNothing(Seed memory s, uint256 pick) public pure {
+        (Leg memory ref,, uint160 mark, uint256 band) = _build(s);
+        Book memory book;
+        book.legs = new Leg[](1);
+        book.legs[0] = ref;
+        uint160 at = uint160(bound(pick, FullMath.mulDiv(mark, Q96, band), FullMath.mulDivRoundingUp(mark, band, Q96)));
+        assertLe(MarginMath.gap(ref, book, at, true), _dust(at));
+        assertLe(MarginMath.gap(ref, book, at, false), 0);
+        assertLe(MarginMath.worstGap(ref, book, mark, band), _dust(uint160(FullMath.mulDivRoundingUp(mark, band, Q96))));
+        assertEq(MarginMath.settlement(type(uint128).max, ref, book, mark, 0), 0);
+    }
+
+    function testFuzz_settlementNeverExceedsBondOrGap(Seed memory s, uint128 bond, uint64 allowance) public pure {
+        (Leg memory ref, Book memory book, uint160 mark,) = _build(s);
+        uint256 paid = MarginMath.settlement(bond, ref, book, mark, allowance);
+        assertLe(paid, bond);
+        int256 g = MarginMath.gap(ref, book, mark, false);
+        assertLe(int256(paid), g > 0 ? g : int256(0));
+    }
+
+    function testFuzz_roundingGoesAgainstTheReceiver(Seed memory s) public pure {
+        (Leg memory ref, Book memory book, uint160 mark,) = _build(s);
+        assertLe(MarginMath.value(book, mark, false), MarginMath.value(book, mark, true));
+        assertLe(MarginMath.value(ref, mark, false), MarginMath.value(ref, mark, true));
+        assertLe(MarginMath.gap(ref, book, mark, false), MarginMath.gap(ref, book, mark, true));
+    }
+}
