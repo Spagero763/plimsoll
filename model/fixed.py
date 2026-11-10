@@ -124,3 +124,39 @@ def worst_gap(ref, book, mark, u):
 
 def settle(bond, ref, book, mark, allowance):
     return min(bond, max(0, gap(ref, book, mark, False) - allowance))
+
+
+ONE_TICK = 1 << 32
+
+
+def _div(a, b):
+    """Division that truncates toward zero, as the EVM does."""
+    q = abs(a) // abs(b)
+    return q if (a >= 0) == (b > 0) else -q
+
+
+class Mark:
+    """Smoothed block-end tick with 32 fractional bits. A pool tick is the floor of the log
+    price, so half a tick is added back when it is folded in."""
+
+    def __init__(self, tick, time, tau):
+        self.x = tick * ONE_TICK + ONE_TICK // 2
+        self.time = time
+        self.tau = tau
+
+    def peek(self, tick, now):
+        dt = now - self.time
+        if dt == 0:
+            return self.x
+        target = tick * ONE_TICK + ONE_TICK // 2
+        return self.x + _div((target - self.x) * dt, self.tau + dt)
+
+    def update(self, tick, now):
+        self.x = self.peek(tick, now)
+        self.time = now
+
+
+def sqrt_price_at_smoothed(x):
+    whole = x >> 32
+    lo = sqrt_price_at_tick(whole)
+    return lo + (((sqrt_price_at_tick(whole + 1) - lo) * (x & (ONE_TICK - 1))) >> 32)

@@ -1,5 +1,5 @@
-"""Writes test/vectors/margin.hex: cases and the integer model's answers, ABI-encoded as
-Case[] for the Solidity differential test. Run from anywhere: python3 model/vectors.py"""
+"""Writes test/vectors/*.hex: cases and the integer model's answers, ABI-encoded as
+arrays for the Solidity differential tests. Run from anywhere: python3 model/vectors.py"""
 import math
 import os
 import random
@@ -15,7 +15,38 @@ def word(n):
     return (n % (1 << 256)).to_bytes(32, "big")
 
 
+def marks():
+    rng = random.Random(77)
+    count, steps, body = 300, 8, b""
+    for _ in range(count):
+        start = rng.randrange(-300_000, 300_000)
+        tau = rng.choice((300, 900, 1800, 3600))
+        mark = fixed.Mark(start, 0, tau)
+        now, tick = 0, start
+        ticks, gaps, xs, prices = [], [], [], []
+        for _ in range(steps):
+            dt = rng.choice((0, 1, 1, 2, 12, 600, 86_400))
+            tick += rng.randrange(-400, 400)
+            now += dt
+            mark.update(tick, now)
+            ticks.append(tick)
+            gaps.append(dt)
+            xs.append(mark.x)
+            prices.append(fixed.sqrt_price_at_smoothed(mark.x))
+        body += b"".join(word(f) for f in [start, tau, *ticks, *gaps, *xs, *prices])
+    write("mark.hex", count, body)
+
+
+def write(name, count, body):
+    path = os.path.join(os.path.dirname(OUT), name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("0x" + (word(32) + word(count) + body).hex())
+    print(f"{count} cases -> {path}")
+
+
 def main():
+    marks()
     rng = random.Random(2024)
     body = b""
     for _ in range(COUNT):
@@ -41,10 +72,7 @@ def main():
             fixed.settle(bond, iref, book, mark, allowance),
         ]
         body += b"".join(word(f) for f in fields)
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w") as f:
-        f.write("0x" + (word(32) + word(COUNT) + body).hex())
-    print(f"{COUNT} cases -> {OUT}")
+    write("margin.hex", COUNT, body)
 
 
 if __name__ == "__main__":
