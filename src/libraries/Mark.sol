@@ -22,11 +22,24 @@ library Mark {
     }
 
     /// @notice The smoothed tick as it would stand after folding in `tick`, held since the last update.
+    /// @dev Decays toward `tick` by (tau / (tau + 1)) per second, so two updates a second apart
+    /// land where one update two seconds later would.
     function peek(State memory self, int24 tick, uint32 time, uint32 tau) internal pure returns (int64) {
         uint256 dt = time - self.time;
         if (dt == 0) return self.smoothed;
         int256 target = int256(tick) * ONE + HALF;
-        return int64(self.smoothed + (target - self.smoothed) * int256(dt) / int256(tau + dt));
+        return int64(target + (self.smoothed - target) * int256(decay(tau, dt)) / int256(1 << 64));
+    }
+
+    /// @notice (tau / (tau + 1)) ** dt in Q64, rounded down at every step.
+    function decay(uint32 tau, uint256 dt) internal pure returns (uint256 out) {
+        uint256 base = (uint256(tau) << 64) / (uint256(tau) + 1);
+        out = 1 << 64;
+        while (dt != 0) {
+            if (dt & 1 != 0) out = (out * base) >> 64;
+            base = (base * base) >> 64;
+            dt >>= 1;
+        }
     }
 
     function update(State storage self, int24 tick, uint32 time, uint32 tau) internal returns (int64 smoothed) {

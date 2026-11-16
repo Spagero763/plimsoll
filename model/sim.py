@@ -15,12 +15,13 @@ Result = namedtuple(
 class Vault:
     """One epoch of a managed vault: reference, book, bond, and the check the hook runs."""
 
-    def __init__(self, p, policy, spot, mark, capital, bond_factor):
+    def __init__(self, p, policy, spot, mark, capital, bond_factor, quote=0.0):
         self.p = p
         self.policy = policy
         self.capital = capital
-        self.ref = strike(p, capital, mark)
-        self.book = Book(*amounts(self.ref.liq, self.ref.sa, self.ref.sb, spot))
+        opening = strike(p, capital, mark)
+        self.book = Book(*amounts(opening.liq, opening.sa, opening.sb, spot))
+        self.ref = strike(p, capital, mark, quote)
         policy.open(self.book, spot, p, self.ref)
         self.bond = bond_factor * worst_gap(self.ref, self.book)
         self.credit = Credit(p, self.ref, spot)
@@ -32,7 +33,7 @@ class Vault:
             at = trade_at or spot
             trial = self.book.copy()
             trial.move(*want, at, self.p.spacing)
-            if reposition_ok(self.p, self.bond, self.ref, trial, mark, at):
+            if reposition_ok(self.bond, self.ref, trial):
                 self.book = trial
                 self.policy.accept(spot)
                 self.moves += 1
@@ -80,7 +81,7 @@ class Mark:
         return math.exp((self._sum_at(now) - self._sum_at(now - self.window)) / self.window)
 
 
-def run_epoch(p, path, dt, policy, capital=1_000_000.0, bond_factor=1.0, spot_shock=None):
+def run_epoch(p, path, dt, policy, capital=1_000_000.0, bond_factor=1.0, spot_shock=None, quote=0.0):
     """One epoch along a true sqrt-price path on a uniform grid. The pool trails the true
     price inside the no-arbitrage band. The mark is either the geometric mean of the last
     window of pool prices or, with p.ema, the smoothed price the contract keeps. Amounts
@@ -90,7 +91,7 @@ def run_epoch(p, path, dt, policy, capital=1_000_000.0, bond_factor=1.0, spot_sh
     window = max(1, p.twap // dt)
 
     pool = mark = path[0]
-    vault = Vault(p, policy, pool, mark, capital, bond_factor)
+    vault = Vault(p, policy, pool, mark, capital, bond_factor, quote)
     logs = deque([math.log(pool)] * window, maxlen=window)
     total = window * logs[0]
     smooth = logs[0]
@@ -103,7 +104,7 @@ def run_epoch(p, path, dt, policy, capital=1_000_000.0, bond_factor=1.0, spot_sh
             pool = nxt
         lp = math.log(pool)
         if p.ema:
-            smooth += (lp - smooth) * dt / (p.twap + dt)
+            smooth += (lp - smooth) * (1 - (p.twap / (p.twap + 1)) ** dt)
             mark = math.exp(smooth)
         else:
             total += lp - logs[0]
@@ -114,7 +115,7 @@ def run_epoch(p, path, dt, policy, capital=1_000_000.0, bond_factor=1.0, spot_sh
     return vault.close(mark, path[i], i)
 
 
-def run_blocks(p, blocks, policy, capital=1_000_000.0, bond_factor=1.0, shared=False):
+def run_blocks(p, blocks, policy, capital=1_000_000.0, bond_factor=1.0, shared=False, quote=0.0):
     """One epoch over recorded swaps, as produced by paths.tape_blocks. The price path is
     taken as recorded. With shared unset the vault is a price taker, which is right for a
     vault small against the pool. With shared set it only takes its share of the fees that
@@ -126,11 +127,11 @@ def run_blocks(p, blocks, policy, capital=1_000_000.0, bond_factor=1.0, shared=F
     oracle = Mark(p.twap, t0, pool)
     mark = pool
     smooth, last = math.log(pool), t0
-    vault = Vault(p, policy, pool, mark, capital, bond_factor)
+    vault = Vault(p, policy, pool, mark, capital, bond_factor, quote)
     n = 0
     for t, prices in blocks[1:]:
         if p.ema:
-            smooth += (math.log(pool) - smooth) * (t - last) / (p.twap + t - last)
+            smooth += (math.log(pool) - smooth) * (1 - (p.twap / (p.twap + 1)) ** (t - last))
             last = t
             mark = math.exp(smooth)
         else:

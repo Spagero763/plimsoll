@@ -156,7 +156,7 @@ contract PlimsollMarkTest is Test, Deployers {
 
         int256 moved = int256(hook.smoothedTick()) - before;
         int256 expected = (int256(pushed) * Mark.ONE + Mark.HALF - before) / int256(uint256(TAU) + 1);
-        assertEq(moved, expected);
+        assertApproxEqAbs(moved, expected, 2);
         assertLt(-moved, 23 * Mark.ONE);
     }
 

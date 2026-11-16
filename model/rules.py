@@ -17,7 +17,6 @@ class Params:
     epoch: int = 7 * DAY
     twap: int = 1800
     ema: bool = False
-    spot_tolerance: float = 0.003
 
 
 class Reference:
@@ -37,9 +36,11 @@ class Reference:
         return quadratic(self.liq, self.sa, self.sb, s)
 
 
-def strike(p, capital, mark):
+def strike(p, capital, mark, quote=0.0):
+    """The line depositors are owed for one epoch: a fee-less range worth the vault at the
+    opening mark, scaled up by the yield the manager quoted."""
     lo, hi = range_around(mark, p.ref_width, p.spacing)
-    return Reference(capital / value(1.0, sqrt_at(lo), sqrt_at(hi), mark), lo, hi)
+    return Reference((1 + quote) * capital / value(1.0, sqrt_at(lo), sqrt_at(hi), mark), lo, hi)
 
 
 def gap(ref, book, s):
@@ -72,9 +73,10 @@ def worst_gap(ref, book, lo=MIN_SQRT, hi=MAX_SQRT):
     return worst
 
 
-def reposition_ok(p, bond, ref, book, mark, spot):
-    """The bond has to cover the new book at every price, not only near the mark."""
-    return abs(spot / mark - 1) <= p.spot_tolerance and bond >= worst_gap(ref, book)
+def reposition_ok(bond, ref, book):
+    """The bond has to cover the new book at every price. The check reads liquidity and
+    ranges, not spot, so a book built at a pushed price is charged for the push unwinding."""
+    return bond >= worst_gap(ref, book)
 
 
 class Credit:

@@ -72,7 +72,30 @@ contract MarkTest is Test {
         int64 next = state.update(from + push, 2, tau);
         int256 moved = int256(next) - int256(before);
         int256 whole = int256(push) * Mark.ONE / int256(uint256(tau) + 1);
-        assertApproxEqAbs(moved, whole, 1);
+        assertApproxEqAbs(moved, whole, 2);
+    }
+
+    function testFuzz_twoUpdatesLandWhereOneWould(int24 from, int24 to, uint32 first, uint32 second, uint32 tau) public {
+        from = int24(bound(from, -300_000, 300_000));
+        to = int24(bound(to, -300_000, 300_000));
+        tau = uint32(bound(tau, 60, 7 days));
+        first = uint32(bound(first, 1, 30 days));
+        second = uint32(bound(second, 1, 30 days));
+
+        state.start(from, 1);
+        int64 once = state.update(to, 1 + first + second, tau);
+
+        state.start(from, 1);
+        state.update(to, 1 + first, tau);
+        int64 twice = state.update(to, 1 + first + second, tau);
+
+        assertApproxEqAbs(int256(once), int256(twice), 64);
+    }
+
+    function testFuzz_decayNeverGrows(uint32 tau, uint32 dt) public pure {
+        tau = uint32(bound(tau, 1, 7 days));
+        assertLe(Mark.decay(tau, uint256(dt) + 1), Mark.decay(tau, dt));
+        assertLe(Mark.decay(tau, dt), 1 << 64);
     }
 
     function testFuzz_priceIsMonotoneInTheSmoothedTick(int64 a, int64 b) public pure {

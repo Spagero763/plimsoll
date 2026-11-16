@@ -138,9 +138,22 @@ def _div(a, b):
     return q if (a >= 0) == (b > 0) else -q
 
 
+def decay(tau, dt):
+    """(tau / (tau + 1)) ** dt in Q64, by squaring, rounding down at every step."""
+    base = (tau << 64) // (tau + 1)
+    out = 1 << 64
+    while dt:
+        if dt & 1:
+            out = (out * base) >> 64
+        base = (base * base) >> 64
+        dt >>= 1
+    return out
+
+
 class Mark:
     """Smoothed block-end tick with 32 fractional bits. A pool tick is the floor of the log
-    price, so half a tick is added back when it is folded in."""
+    price, so half a tick is added back when it is folded in. The decay is per second, so
+    the result does not depend on how often it is updated."""
 
     def __init__(self, tick, time, tau):
         self.x = tick * ONE_TICK + ONE_TICK // 2
@@ -152,7 +165,7 @@ class Mark:
         if dt == 0:
             return self.x
         target = tick * ONE_TICK + ONE_TICK // 2
-        return self.x + _div((target - self.x) * dt, self.tau + dt)
+        return target + _div((self.x - target) * decay(self.tau, dt), 1 << 64)
 
     def update(self, tick, now):
         self.x = self.peek(tick, now)

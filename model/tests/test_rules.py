@@ -152,6 +152,23 @@ class Margin(unittest.TestCase):
         refused = sum(run_epoch(P, gbm(s, 2016, 300, 1.0), 300, Recentre(0.005)).rejected for s in range(10))
         self.assertGreater(refused, 0)
 
+    def test_a_quote_comes_out_of_the_manager_one_for_one(self):
+        path = gbm(7, 2016, 300, 0.6)
+        base = run_epoch(P, path, 300, Passive())
+        for quote in (0.0005, 0.002, 0.01):
+            r = run_epoch(P, path, 300, Passive(), quote=quote)
+            self.assertAlmostEqual(r.bond, quote, delta=quote * 0.06)
+            self.assertAlmostEqual(r.gap_mark - base.gap_mark, quote * (1 + base.gap_mark - base.fees), delta=quote * 0.06)
+            self.assertLessEqual(r.gap_mark, r.bond + 1e-12)
+
+    def test_the_vault_opens_with_the_capital_it_was_given_whatever_the_quote(self):
+        from sim import Vault
+
+        for quote in (0.0, 0.003, 0.02):
+            v = Vault(P, Passive(), START, START, 1e6, 1.0, quote)
+            self.assertAlmostEqual(v.book.value(START), 1e6, delta=1e-3)
+            self.assertAlmostEqual(v.ref.value(START), 1e6 * (1 + quote), delta=1e-3)
+
     def test_passive_epoch_pays_nothing(self):
         r = run_epoch(P, gbm(5, 2016, 300, 0.6), 300, Passive())
         self.assertEqual(r.paid, 0.0)
