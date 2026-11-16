@@ -13,6 +13,14 @@ A vault whose manager posts a bond. The rule set in `SPEC.md`: positions are val
 - A1. For any sequence inside one transaction that returns the pool price to where it started (wash loops, liquidity added or removed anywhere by anyone, a donation attempt), the amount a settlement moves can change only through real fees paid into the vault's own position, and the payer's cost is at least the change. Pass: zero exceptions over the attack catalogue.
 - A2. Pushing the block-end price across the settlement window: best attacker profit at the shipped window is at most 5 bps of vault capital per epoch. Also reported: the cost in USDC of moving a settlement by 1 bp of vault capital at the depth observed on the real tape.
 
+Added before `exp_push.py` was written. A2 as worded assumes a push has to trade through liquidity. In a pool where the vault is most of the liquidity that is false wherever the vault has none: the price moves across empty ticks for nothing, nobody can profit by moving it back, and the mark follows it. A depositor could rest the price at the top of the reference range and collect the manager's bond; a manager could rest it where the gap is smallest. Every earlier attack figure in this folder was taken at the depth of a pool with other liquidity providers and does not cover this.
+
+The candidate fix is a floor: a share of the vault that rests across the whole reference range for the whole epoch and that the manager cannot move, with the price the mark reads confined to that range. Inside the range a push then trades through the floor, and outside it changes nothing. A2 is therefore run on the vault's own pool with no other liquidity, for floors of 0, 10, 20, 25 and 33% of the reference liquidity:
+
+- A2a. With an arbitrageur trading the pool back to the edge of the fee band every block, the best profit of an attacker who shifts the mark for a close, counting the free shift inside the fee band, is at most 5 bps of vault capital for a book as mismatched against the line as a book can be. Ship the smallest floor that passes. A floor of 0 is expected to fail without bound and is reported.
+- A2b. Reported: the same with the arbitrageur arriving every 12 and every 60 blocks, and the vault size at which a push pays at the depth of the real tape.
+- A2c. Reported: how much two-sided liquidity a swap-free move into the new reference range can supply at an open, after a passive week, in the held-out worlds. This bounds the floor the next epoch can have.
+
 ## B. The margin rule
 
 Parameter grid: band multiplier k in {2, 3, 4} standard deviations, reposition horizon in {1, 3, 7} days, liquidation horizon in {1, 6} hours. Rule volatility 60% a year. Tuning uses seeds 0 to 399. Pass or fail is judged only on seeds 10,000 to 10,399 and on a block bootstrap of the real tape, with the parameters frozen first.
