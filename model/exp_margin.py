@@ -12,7 +12,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DT = 300
 STEPS = 7 * DAY // DT
 WIDTHS = (0.005, 0.01, 0.02, 0.05, 0.10)
-ALLOW = 0.0005
 SEEDS = range(10_000, 10_400)
 BOOKS = [("static", 1.0), ("recentre", 1.0), ("recentre", 1.5), ("recentre", 3.0)]
 
@@ -46,11 +45,11 @@ def cell(job):
         policy = Recentre(width) if kind == "recentre" else Static(width)
         r = run_epoch(p, path_for(world, seed), DT, policy, bond_factor=factor)
         n += 1
-        over = r.residual - ALLOW
+        over = r.residual
         if over > 0:
             short_true += 1
             worst_true = max(worst_true, over)
-        short_mark += r.gap_mark - ALLOW - r.bond > 1e-12
+        short_mark += r.gap_mark - r.bond > 1e-12
         slashed += r.paid > 0
         bond += r.bond
         paid += r.paid
@@ -87,7 +86,7 @@ def main():
         "",
         "The bond must cover the worst gap at every price, checked when the seat is taken and at every",
         "reposition. Weekly epochs on a 5-minute grid. Amounts in bps of managed capital unless marked.",
-        "Uncovered means depositors end more than 5 bps below the reference after the bond has paid.",
+        "Uncovered means depositors end below the reference after the bond has paid.",
         "The crash world adds one 40% drop to 60% volatility.",
         "",
     ]

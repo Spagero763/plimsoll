@@ -113,12 +113,8 @@ library MarginMath {
     }
 
     /// @notice What moves from the bond to depositors at a settlement.
-    function settlement(uint256 bond, Leg memory ref, Book memory book, uint160 mark, uint256 allowance)
-        internal
-        pure
-        returns (uint256)
-    {
-        int256 owed = gap(ref, book, mark, false) - int256(allowance);
+    function settlement(uint256 bond, Leg memory ref, Book memory book, uint160 mark) internal pure returns (uint256) {
+        int256 owed = gap(ref, book, mark, false);
         if (owed <= 0) return 0;
         return uint256(owed) < bond ? uint256(owed) : bond;
     }

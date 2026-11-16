@@ -130,14 +130,6 @@ class Margin(unittest.TestCase):
         self.assertLess(worst, 0.05 * 1e6)
         self.assertGreater(worst, 0.04 * 1e6)
 
-    def test_a_book_at_least_as_wide_as_the_reference_needs_nothing(self):
-        ref = strike(P, 1e6, START)
-        for width in (0.2, 0.35, 1.0):
-            book = Book(*amounts(ref.liq, ref.sa, ref.sb, START))
-            lo, hi = range_around(START, width, P.spacing)
-            book.move(min(lo, ref.lo), max(hi, ref.hi), START, P.spacing)
-            self.assertLess(worst_gap(ref, book), 1.0)
-
     def test_the_bond_covers_every_settlement(self):
         worlds = (dict(sigma=0.6), dict(sigma=1.5), dict(sigma=0.6, jump_rate=5.0, jump_size=0.08, gap=0.4))
         for world in worlds:
@@ -146,7 +138,7 @@ class Margin(unittest.TestCase):
                     for factor in (1.0, 2.5):
                         r = run_epoch(P, gbm(seed, 2016, 300, **world), 300, policy, bond_factor=factor)
                         self.assertLessEqual(r.gap_mark, r.bond + 1e-9)
-                        self.assertAlmostEqual(r.paid, max(0.0, r.gap_mark - P.fee), delta=1e-12)
+                        self.assertAlmostEqual(r.paid, max(0.0, r.gap_mark), delta=1e-12)
 
     def test_recentring_is_refused_once_the_bond_is_spent(self):
         refused = sum(run_epoch(P, gbm(s, 2016, 300, 1.0), 300, Recentre(0.005)).rejected for s in range(10))

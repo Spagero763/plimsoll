@@ -1,8 +1,6 @@
-import math
+from clmath import amounts, interval, liquidity_for, quadratic, sqrt_at, value
 
-from clmath import amounts, liquidity_for, quadratic, sqrt_at, tick_at, value
-
-DUST = 1e-9
+DUST = 1e-12
 
 
 class Leg:
@@ -95,25 +93,21 @@ class Book:
         """Place undeployed tokens in [lo, hi] with no swap. Whatever one token is left over
         goes single-sided on its own side of spot, inside the same range."""
         sa, sb = sqrt_at(lo), sqrt_at(hi)
+        dust = DUST * (self.x * spot * spot + self.y)
         liq = liquidity_for(self.x, self.y, sa, sb, spot)
         if liq > 0:
             x, y = amounts(liq, sa, sb, spot)
             self.x = max(self.x - x, 0.0)
             self.y = max(self.y - y, 0.0)
             self.legs.append(Leg(liq, lo, hi))
-        t = tick_at(spot)
-        if self.x * spot * spot > DUST:
-            up = (math.floor(t / spacing) + 1) * spacing
-            if up < hi:
-                self.legs.append(Leg(self.x / (1 / sqrt_at(up) - 1 / sb), up, hi))
-                self.x = 0.0
-        elif self.y > DUST:
-            dn = math.floor(t / spacing) * spacing
-            if sqrt_at(dn) > spot:
-                dn -= spacing
-            if dn > lo:
-                self.legs.append(Leg(self.y / (sqrt_at(dn) - sa), lo, dn))
-                self.y = 0.0
+        dn, up = interval(spot, spacing)
+        up, dn = max(up, lo), min(dn, hi)
+        if self.x * spot * spot > dust and up < hi:
+            self.legs.append(Leg(self.x / (1 / sqrt_at(up) - 1 / sb), up, hi))
+            self.x = 0.0
+        if self.y > dust and dn > lo:
+            self.legs.append(Leg(self.y / (sqrt_at(dn) - sa), lo, dn))
+            self.y = 0.0
 
     def move(self, lo, hi, spot, spacing):
         self.withdraw(spot)

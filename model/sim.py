@@ -4,12 +4,16 @@ from collections import deque, namedtuple
 
 from book import Book
 from clmath import amounts
-from rules import Credit, gap, reposition_ok, settle, strike, worst_gap
+from rules import Credit, concentrate, gap, reposition_ok, settle, strike, worst_gap
 
 Result = namedtuple(
     "Result",
     "bond gap_mark gap_true paid residual fees credit moves rejected steps",
 )
+
+
+class Refused(Exception):
+    pass
 
 
 class Vault:
@@ -22,18 +26,22 @@ class Vault:
         opening = strike(p, capital, mark)
         self.book = Book(*amounts(opening.liq, opening.sa, opening.sb, spot))
         self.ref = strike(p, capital, mark, quote)
-        policy.open(self.book, spot, p, self.ref)
+        want = policy.open(spot, p, self.ref)
+        if want:
+            self.book = concentrate(p, self.ref, self.book, *want, spot)
+        elif p.concentrate:
+            self.book = None
+        if self.book is None:
+            raise Refused(policy.name)
         self.bond = bond_factor * worst_gap(self.ref, self.book)
         self.credit = Credit(p, self.ref, spot)
         self.moves = self.rejected = 0
 
     def step(self, spot, mark, trade_at=None):
-        want = self.policy.target(self.book, spot, self.p)
+        want = self.policy.target(self.book, spot, self.p, self.ref)
         if want:
-            at = trade_at or spot
-            trial = self.book.copy()
-            trial.move(*want, at, self.p.spacing)
-            if reposition_ok(self.bond, self.ref, trial):
+            trial = concentrate(self.p, self.ref, self.book, *want, trade_at or spot)
+            if trial is not None and reposition_ok(self.bond, self.ref, trial):
                 self.book = trial
                 self.policy.accept(spot)
                 self.moves += 1
@@ -42,7 +50,7 @@ class Vault:
 
     def close(self, mark, true, steps):
         c = self.capital
-        paid = settle(self.p, self.bond, self.ref, self.book, mark, c)
+        paid = settle(self.bond, self.ref, self.book, mark)
         gap_true = gap(self.ref, self.book, true)
         return Result(
             self.bond / c,

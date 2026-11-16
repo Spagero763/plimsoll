@@ -11,6 +11,16 @@ def tick_at(sqrt_price):
     return math.floor(2.0 * math.log(sqrt_price) / LOG_TICK)
 
 
+def interval(sqrt_price, spacing):
+    """The aligned tick interval the price sits in."""
+    dn = math.floor(tick_at(sqrt_price) / spacing) * spacing
+    if sqrt_at(dn) > sqrt_price:
+        dn -= spacing
+    elif sqrt_at(dn + spacing) <= sqrt_price:
+        dn += spacing
+    return dn, dn + spacing
+
+
 def amounts(liq, sa, sb, s):
     if s <= sa:
         return liq * (1 / sa - 1 / sb), 0.0

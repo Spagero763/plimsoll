@@ -54,7 +54,6 @@ def main():
         u = math.exp(rng.uniform(0.002, 0.2))
         lo, hi = int(mark / u), int(mark * u)
         bond = rng.randrange(0, CAPITAL // 5)
-        allowance = CAPITAL // 2000
         iref = (ref[0], ref[3], ref[4])
         book = fixed.Book([(liq, sa, sb) for liq, _, _, sa, sb in legs], held0, held1)
         fields = [mark, lo, hi, *iref]
@@ -64,14 +63,13 @@ def main():
             held0,
             held1,
             bond,
-            allowance,
             book.value(mark, False),
             book.value(mark, True),
             fixed.gap(iref, book, mark, False),
             fixed.gap(iref, book, mark, True),
             fixed.worst_gap(iref, book, lo, hi),
             fixed.worst_gap(iref, book),
-            fixed.settle(bond, iref, book, mark, allowance),
+            fixed.settle(bond, iref, book, mark),
         ]
         body += b"".join(word(f) for f in fields)
     write("margin.hex", COUNT, body)

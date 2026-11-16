@@ -38,7 +38,7 @@ def paid(pool, ref, capital, key, mark):
     leg = Leg(liq, key[1], key[2])
     leg.f0, leg.f1 = f0, f1
     book.legs.append(leg)
-    return settle(P, BOND, ref, book, mark, capital)
+    return settle(BOND, ref, book, mark)
 
 
 class Attacker:

@@ -60,9 +60,8 @@ class Agreement(unittest.TestCase):
                 self.assertAlmostEqual(ibook.value(mark, up), fbook.value(s), delta=TOLERANCE)
                 self.assertAlmostEqual(fixed.gap(iref, ibook, mark, up), rules.gap(fref, fbook, s), delta=TOLERANCE)
             bond = rng.randrange(0, CAPITAL // 5)
-            allowance = CAPITAL // 2000
-            paid = fixed.settle(bond, iref, ibook, mark, allowance)
-            expect = min(bond, max(0.0, rules.gap(fref, fbook, s) - allowance))
+            paid = fixed.settle(bond, iref, ibook, mark)
+            expect = min(bond, max(0.0, rules.gap(fref, fbook, s)))
             self.assertAlmostEqual(paid, expect, delta=TOLERANCE)
 
     def test_worst_gap_matches_the_float_model(self):

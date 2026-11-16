@@ -15,8 +15,15 @@ class Params:
     spacing: int = 10
     ref_width: float = 0.20
     epoch: int = 7 * DAY
-    twap: int = 1800
-    ema: bool = False
+    twap: int = 900
+    ema: bool = True
+    concentrate: bool = True
+    lock: int = 3600
+    guard: int = 50
+    margin: float = 0.0001
+    step: float = 0.0001
+    spare: float = 0.10
+    floor: float = 10_000.0
 
 
 class Reference:
@@ -71,6 +78,37 @@ def worst_gap(ref, book, lo=MIN_SQRT, hi=MAX_SQRT):
             if p < v < q:
                 worst = max(worst, a * v * v + b * v + c)
     return worst
+
+
+def admissible(p, ref, lo, hi, spot):
+    """Ranges the manager may ask for: inside the reference range and around the price. With
+    the price outside the reference range, the range starts at the end nearest the price."""
+    if lo % p.spacing or hi % p.spacing or not ref.lo <= lo < hi <= ref.hi:
+        return False
+    if spot < ref.sa:
+        return lo == ref.lo
+    if spot >= ref.sb:
+        return hi == ref.hi
+    return sqrt_at(lo) <= spot < sqrt_at(hi)
+
+
+def concentrate(p, ref, book, lo, hi, spot):
+    """The book after a move into [lo, hi], or None where the hook refuses the move. The
+    manager may only concentrate: one range, no wider than the reference, with everything
+    deployed. A token stays undeployed only where the reference range has no tick left on
+    its side of the price."""
+    new = book.copy()
+    new.move(lo, hi, spot, p.spacing)
+    if not p.concentrate:
+        return new
+    if not admissible(p, ref, lo, hi, spot):
+        return None
+    dust = 1e-9 * new.value(spot)
+    if new.x * spot * spot > dust and hi < ref.hi:
+        return None
+    if new.y > dust and lo > ref.lo:
+        return None
+    return new
 
 
 def reposition_ok(bond, ref, book):
@@ -129,10 +167,6 @@ def pay_over_hurdle(share, excess, hurdle):
     return share * max(excess - hurdle, 0.0)
 
 
-def allowance(p, capital):
-    return p.fee * capital
-
-
-def settle(p, bond, ref, book, mark, capital):
+def settle(bond, ref, book, mark):
     """Amount that moves from the bond to depositors."""
-    return min(bond, max(0.0, gap(ref, book, mark) - allowance(p, capital)))
+    return min(bond, max(0.0, gap(ref, book, mark)))

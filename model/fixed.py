@@ -125,8 +125,8 @@ def worst_gap(ref, book, lo=MIN_SQRT, hi=MAX_SQRT - 1):
     return worst
 
 
-def settle(bond, ref, book, mark, allowance):
-    return min(bond, max(0, gap(ref, book, mark, False) - allowance))
+def settle(bond, ref, book, mark):
+    return min(bond, max(0, gap(ref, book, mark, False)))
 
 
 ONE_TICK = 1 << 32

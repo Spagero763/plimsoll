@@ -23,7 +23,6 @@ contract MarginMathVectors is Test {
         uint256 held0;
         uint256 held1;
         uint256 bond;
-        uint256 allowance;
         uint256 valueDown;
         uint256 valueUp;
         int256 gapDown;
@@ -84,7 +83,7 @@ contract MarginMathVectors is Test {
         for (uint256 i; i < cases.length; ++i) {
             Case memory c = cases[i];
             (Leg memory ref, Book memory book, uint160 mark) = _unpack(c);
-            assertEq(MarginMath.settlement(c.bond, ref, book, mark, c.allowance), c.paid);
+            assertEq(MarginMath.settlement(c.bond, ref, book, mark), c.paid);
         }
     }
 }

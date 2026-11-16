@@ -81,12 +81,12 @@ contract MarginMathFuzz is Test {
         assertLe(MarginMath.gap(ref, book, at, false), 0);
         assertLe(MarginMath.worstGap(ref, book, lo, hi), _dust(uint160(hi)));
         assertLe(MarginMath.requirement(ref, book), _dust(ref.sqrtUpper));
-        assertEq(MarginMath.settlement(type(uint128).max, ref, book, mark, 0), 0);
+        assertEq(MarginMath.settlement(type(uint128).max, ref, book, mark), 0);
     }
 
-    function testFuzz_settlementNeverExceedsBondOrGap(Seed memory s, uint128 bond, uint64 allowance) public pure {
+    function testFuzz_settlementNeverExceedsBondOrGap(Seed memory s, uint128 bond) public pure {
         (Leg memory ref, Book memory book, uint160 mark,) = _build(s);
-        uint256 paid = MarginMath.settlement(bond, ref, book, mark, allowance);
+        uint256 paid = MarginMath.settlement(bond, ref, book, mark);
         assertLe(paid, bond);
         int256 g = MarginMath.gap(ref, book, mark, false);
         assertLe(int256(paid), g > 0 ? g : int256(0));
