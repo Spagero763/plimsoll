@@ -37,6 +37,17 @@ Also reported: recentring books that post twice the minimum bond, since a book a
 
 Added after the tuning grid (`results/margin_tuning.md`), which is left as it came out. B1 failed at every grid point, as the note above expected, and B1m read zero at every grid point. The grid also showed the required bond stop growing once the band was wide enough: 2.33% of capital for a ±10% book and 4.52% for ±1%, whatever the multiplier or horizon. The reason is that the gap is bounded over all prices. So the rule changed, as this bar says it must when B1 fails, and it changed to something simpler: the bond must cover the worst gap at every price. That removes the volatility assumption, the band, both horizons and liquidation inside an epoch. B3 and B4 no longer apply. B2 becomes a statement about that requirement. The held-out seeds, the jump world, a 40% crash and the tape bootstrap are run against the new rule in `results/margin_validation.md`, and B1 stays reported as failed at the true price.
 
+## G. The quoted floor
+
+Added after two independent reviews of the rule above. They confirmed the bound, `(sqrt(1 + w) - 1) / 2` of capital for a reference of half-width `w`, and found that a manager could strip everything above a fee-less floor, that depositors could dodge manager pay, that an idle manager was paid, and that the floor itself sat below simply holding. The rule changes again: the manager quotes a yield `q`, depositors are owed `(1 + q)` times the reference at each close, the bond covers the worst case of that at every price, and the manager keeps what is above. Manager pay, the fee credit and the spot tolerance go. Bar D stays in the results as the record of the pay rules that were tried.
+
+Written before any run with a quote:
+
+- G1. On the held-out seeds, with `q` of 0, 50 and 100 bps a week, no epoch is short at the mark. Pass: zero.
+- G2. A manager who pushes the price, repositions the vault into a tight range at the pushed price and trades back does not come out ahead once the change in what the vault owes is counted, for pushes of 0.3%, 1% and 5% and for a vault holding 10%, 50% and 90% of in-range liquidity. Pass: zero profitable cases. This is what replaces the spot tolerance.
+- G3. Reported: the highest yield each policy can quote and break even, on the real tape as a price taker and with fees shared at 100,000 and 1,000,000 USDC, and on the held-out worlds. The tape excess figures are already in `results/pay_tape.md`, so on that week this is a restatement and not a test.
+- G4. Blind, waiting on data: on at least two further real weeks the ordering holds, an active book can quote more than a passive one and break even.
+
 ## C. Epoch length
 
 - C1. With a ±20% reference at the 5 bps tier, the settlement difference between marking at the pool's time-weighted price and at the true price is at most 5% of the reference range's fee income over the epoch at the median and 10% at the 95th percentile. Test 7 days first. If it fails, test 14 and ship the shortest that passes.
