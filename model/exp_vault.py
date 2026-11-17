@@ -40,7 +40,7 @@ def run(seed):
         v.commit(who, part * x, part * y, 0, pool)
     v.bid("first", QUOTE, 0.2 * CAPITAL, 0, pool)
 
-    out = dict(events=0, breaches=0, short=0, exits=0, deposits=0, moves=0, refused=0, withdrawals=0, seats=0, vacant=0, closes=0, drift=[], identity=0.0)
+    out = dict(events=0, breaches=0, short=0, exits=0, deposits=0, moves=0, refused=0, withdrawals=0, calmed=0, seats=0, vacant=0, closes=0, drift=[], identity=0.0)
     centre = pool
 
     def check():
@@ -67,6 +67,7 @@ def run(seed):
 
         if t >= v.deadline:
             old, supply, holder = v.ref, v.supply, v.manager
+            outside = v.span is not None and not v.span[0] <= pool <= v.span[1]
             v.poke(t, pool)
             check()
             _, m, _, _, paid, issued, value, after = v.closes[-1]
@@ -80,7 +81,8 @@ def run(seed):
                 out["identity"] = max(out["identity"], abs(value / after - line / supply) / (line / supply))
                 promised = old.value(path[i]) / supply
                 real = v.book.value(path[i]) / v.supply
-                out["drift"].append((holder, real / promised - 1))
+                joined = v.supply / after - 1
+                out["drift"].append((holder, real / promised - 1, outside, joined > 1e-9))
             if v.manager != holder:
                 out["seats"] += 1
             if v.manager == "first":
@@ -100,12 +102,14 @@ def run(seed):
                 centre = pool
 
         if v.locked():
+            if not v.calmed and attempt(v.rest, t, pool):
+                out["calmed"] += 1
             continue
         left = v.deadline - p.lock - t
         if v.manager is not None and left <= DT:
             m = v.mark()
             behind = max(0.0, v.ref.value(m) - v.book.value(m))
-            want = 1.3 * v.need(v.standing if v.standing is not None else v.quote, v.book.value(m) + behind, m) + 2 * behind
+            want = 1.3 * v.need(v.standing if v.standing is not None else v.quote, v.book, m) + 2 * behind
             if v.bond < want:
                 attempt(v.add_bond, v.manager, want - v.bond, t, pool)
         if week == 7 and v.rival is None and v.manager == "first":
@@ -119,7 +123,7 @@ def run(seed):
             who = rng.choice(("ann", "bob", "cat", "dan"))
             if v.shares.get(who, 0.0) > 1.0 and attempt(v.exit, who, rng.uniform(0.05, 0.4) * v.shares[who], t, pool):
                 out["exits"] += 1
-        elif roll < 2 / 1500:
+        elif roll < 2 / 1500 and abs(math.log(pool / v.mark())) < 0.005:
             dx, dy = tokens(p, rng.uniform(0.01, 0.1) * CAPITAL, pool)
             if attempt(v.commit, "dan", dx * rng.random(), dy * rng.random(), t, pool):
                 out["deposits"] += 1
@@ -135,16 +139,16 @@ def main():
         runs = pool.map(run, SEEDS, chunksize=1)
     total = {key: sum(r[key] for r in runs) for key in runs[0] if key not in ("drift", "identity")}
     held = [d for r in runs for d in r["drift"]]
-    drift = [d for _, d in held]
+    drift = [d[1] for d in held]
     mean, se = statistics.fmean(drift), statistics.stdev(drift) / math.sqrt(len(drift))
-    books = {"first": f"+-{100 * WIDTH:.0f}%, re-centred", "second": "passive", "third": "passive after the open move"}
+    books = {"first": f"+-{100 * WIDTH:.0f}%, re-centred", "second": "at rest", "third": "at rest"}
     lines = [
         "# Half a year of the vault",
         "",
         f"{len(runs)} seeds, {WEEKS} weekly epochs each, 60% volatility. A manager quoting {1e4 * QUOTE:.0f} bps a week runs a",
         f"+-{100 * WIDTH:.0f}% book and re-centres it; a second manager outbids and sits passive, then resigns; the vault",
-        "stands empty-seated for a spell; a third manager takes it. Depositors come and go throughout and the",
-        "managers pull spare bond.",
+        "stands empty-seated for a spell; a third manager takes it. Depositors come and go throughout, the",
+        "managers pull spare bond, and someone brings the vault back to rest inside each lock.",
         "",
         "| | |",
         "|---|---|",
@@ -156,6 +160,7 @@ def main():
         f"| bond withdrawals | {total['withdrawals']:,} |",
         f"| repositions accepted | {total['moves']:,} |",
         f"| repositions refused | {total['refused']:,} |",
+        f"| locks in which the vault was brought back to rest | {total['calmed']:,} |",
         f"| events checked | {total['events']:,} |",
         f"| events after which the bond was below the requirement | {total['breaches']:,} |",
         f"| closes short at the mark | {total['short']:,} |",
@@ -170,8 +175,23 @@ def main():
         "|---|---|---|---|---|",
     ]
     for who, book in books.items():
-        xs = [d for h, d in held if h == who]
+        xs = [d[1] for d in held if d[0] == who]
         lines.append(f"| {who} | {book} | {len(xs):,} | {1e4 * statistics.fmean(xs):.2f} | {1e4 * statistics.stdev(xs) / math.sqrt(len(xs)):.2f} |")
+    lines += [
+        "",
+        "By what happened at the close:",
+        "",
+        "| price | deposits joined | closes | mean, bps | standard error | standard deviation |",
+        "|---|---|---|---|---|---|",
+    ]
+    for outside in (False, True):
+        for joined in (False, True):
+            xs = [d[1] for d in held if d[2] == outside and d[3] == joined]
+            if len(xs) > 1:
+                lines.append(
+                    f"| {'past the resting liquidity' if outside else 'inside the resting liquidity'} | {'yes' if joined else 'no'} | {len(xs):,} | "
+                    f"{1e4 * statistics.fmean(xs):.2f} | {1e4 * statistics.stdev(xs) / math.sqrt(len(xs)):.2f} | {1e4 * statistics.stdev(xs):.1f} |"
+                )
     lines += [
         "",
         f"H6. Bond never below the requirement: {'pass' if total['breaches'] == 0 else 'fail'}. No close short at the mark: "

@@ -20,34 +20,93 @@ class Params:
     concentrate: bool = True
     lock: int = 3600
     guard: int = 50
-    margin: float = 0.0001
+    margin: float = 0.0025
     step: float = 0.0001
     spare: float = 0.10
-    floor: float = 10_000.0
+    least: float = 10_000.0
+    floor: float = 0.10
 
 
 class Reference:
-    """The fee-less passive range the vault is held against for one epoch."""
+    """What the vault is held against for one epoch: tokens at rest across the reference
+    range, earning nothing. One position over the whole range and, where the two tokens do
+    not balance, a second holding the token left over on its own side of the mark."""
 
-    def __init__(self, liq, lo, hi):
+    def __init__(self, liq, lo, hi, wall=None):
         self.liq = liq
         self.lo = lo
         self.hi = hi
         self.sa = sqrt_at(lo)
         self.sb = sqrt_at(hi)
+        self.wall = wall
+
+    def legs(self):
+        yield self.liq, self.sa, self.sb
+        if self.wall is not None:
+            liq, lo, hi = self.wall
+            yield liq, sqrt_at(lo), sqrt_at(hi)
 
     def value(self, s):
-        return value(self.liq, self.sa, self.sb, s)
+        return sum(value(liq, sa, sb, s) for liq, sa, sb in self.legs())
 
     def quadratic(self, s):
-        return quadratic(self.liq, self.sa, self.sb, s)
+        a = b = c = 0.0
+        for liq, sa, sb in self.legs():
+            qa, qb, qc = quadratic(liq, sa, sb, s)
+            a, b, c = a + qa, b + qb, c + qc
+        return a, b, c
+
+    def edges(self):
+        return [e for _, sa, sb in self.legs() for e in (sa, sb)]
+
+    def scale(self, k):
+        self.liq *= k
+        if self.wall is not None:
+            self.wall = (self.wall[0] * k, self.wall[1], self.wall[2])
 
 
 def strike(p, capital, mark, quote=0.0):
-    """The line depositors are owed for one epoch: a fee-less range worth the vault at the
-    opening mark, scaled up by the yield the manager quoted."""
+    """The line for a vault that holds the two tokens in balance: a fee-less range worth the
+    vault at the opening mark, scaled up by the yield the manager quoted."""
     lo, hi = range_around(mark, p.ref_width, p.spacing)
     return Reference((1 + quote) * capital / value(1.0, sqrt_at(lo), sqrt_at(hi), mark), lo, hi)
+
+
+def strike_from(p, x, y, mark, quote=0.0):
+    """The line for a vault holding these tokens: the same tokens placed across the reference
+    range with no swap, earning nothing, scaled up by the quoted yield. It is worth exactly
+    what the tokens are worth at the mark."""
+    from book import Book
+
+    lo, hi = range_around(mark, p.ref_width, p.spacing)
+    rest = Book(x, y)
+    rest.deploy(lo, hi, mark, p.spacing)
+    two, wall = 0.0, None
+    for leg in rest.legs:
+        if (leg.lo, leg.hi) == (lo, hi):
+            two = leg.liq
+        else:
+            wall = ((1 + quote) * leg.liq, leg.lo, leg.hi)
+    return Reference((1 + quote) * two, lo, hi, wall)
+
+
+def cap(ref, worth, mark):
+    """The most any book worth this much at the mark can fall short of the line at any price.
+    The worst such book turns into one token the moment the price leaves the mark: it is
+    worth the same above the mark and falls in proportion to the price below it."""
+    worst = ref.value(MAX_SQRT) - worth
+    k = worth / (mark * mark)
+    cuts = sorted({MIN_SQRT, mark} | {e for e in ref.edges() if MIN_SQRT < e < mark})
+    for lo, hi in zip(cuts, cuts[1:]):
+        for s in (lo, hi):
+            worst = max(worst, ref.value(s) - k * s * s)
+        a, b, c = ref.quadratic(0.5 * (lo + hi))
+        a -= k
+        if a < 0:
+            v = -b / (2 * a)
+            if lo < v < hi:
+                worst = max(worst, a * v * v + b * v + c)
+    return worst
 
 
 def gap(ref, book, s):
@@ -61,7 +120,7 @@ def worst_gap(ref, book, lo=MIN_SQRT, hi=MAX_SQRT):
     above every range both sides are all token1 and the gap is flat, far below both are all
     token0 and it shrinks with the price."""
     cuts = [lo, hi]
-    for e in book.edges() + [ref.sa, ref.sb]:
+    for e in book.edges() + ref.edges():
         if lo < e < hi:
             cuts.append(e)
     cuts.sort()
@@ -96,7 +155,7 @@ def concentrate(p, ref, book, lo, hi, spot):
     """The book after a move into [lo, hi], or None where the hook refuses the move. The
     manager may only concentrate: one range, no wider than the reference, with everything
     deployed. A token stays undeployed only where the reference range has no tick left on
-    its side of the price."""
+    its side of the price. The floor is not the manager's to move and stays where it is."""
     new = book.copy()
     new.move(lo, hi, spot, p.spacing)
     if not p.concentrate:

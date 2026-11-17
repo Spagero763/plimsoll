@@ -26,6 +26,8 @@ class Vault:
         opening = strike(p, capital, mark)
         self.book = Book(*amounts(opening.liq, opening.sa, opening.sb, spot))
         self.ref = strike(p, capital, mark, quote)
+        if p.concentrate:
+            self.book.rest(opening.lo, opening.hi, spot, p.spacing, p.floor)
         want = policy.open(spot, p, self.ref)
         if want:
             self.book = concentrate(p, self.ref, self.book, *want, spot)

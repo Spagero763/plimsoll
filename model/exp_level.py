@@ -16,7 +16,7 @@ DT = 60
 STEPS = 7 * DAY // DT
 SEEDS = range(10_000, 10_400)
 CAPITAL = 1e6
-WIDTHS = {"passive": None, "5%": 0.05, "1%": 0.01, "narrowest": 0.0}
+WIDTHS = {"passive": None, "5%": 0.05, "1%": 0.01, "narrowest": 0.0}  # each with the floor left in place
 MOVED = (7200, 3600, 900, 60)
 
 
@@ -28,7 +28,8 @@ def cell(seed):
     path = gbm(seed, STEPS, DT, 0.6)
     start = path[0]
     ref = strike(p, CAPITAL, start)
-    resting = concentrate(p, ref, Book(*amounts(ref.liq, ref.sa, ref.sb, start)), ref.lo, ref.hi, start)
+    resting = Book(*amounts(ref.liq, ref.sa, ref.sb, start))
+    resting.rest(ref.lo, ref.hi, start, p.spacing, p.floor)
     at = {STEPS - late // DT: late for late in MOVED}
     live = {}
     pool, smooth = start, math.log(start)

@@ -1,5 +1,5 @@
 """Bar A2: what it costs to shift the mark for a close, in the vault's own pool with no other
-liquidity, by the share of the vault that rests across the whole reference range.
+liquidity, by the share of the resting vault that the manager cannot move.
 Usage: python3 exp_push.py"""
 import math
 import os
@@ -100,8 +100,8 @@ def main():
         "so the next block opens on it, an arbitrageur trades it back to the edge of the fee band, and the",
         "attacker pushes again, for as long as pays, ending at a deadline. The gain is the shift in the",
         f"mark times how mismatched the book is against the line, taken at its largest ({MISMATCH} of capital per",
-        "unit of price, a book held in one token). The floor is the share of the reference liquidity that",
-        "rests across the whole reference range and cannot be moved.",
+        "unit of price, a book held in one token). The floor is the share of a balanced vault's resting",
+        "liquidity that stays in place whatever the manager does. Depth is taken as the floor alone.",
         "",
         "| floor | arbitrage every block: best profit, bps of capital | push | held, s | every 12 blocks | every 60 blocks |",
         "|---|---|---|---|---|---|",
@@ -153,12 +153,13 @@ def main():
         out = pool.map(supply, jobs, chunksize=8)
     lines += [
         "",
-        "## The floor an open can supply",
+        "## How one-sided an open is",
         "",
-        "After a passive week the vault is moved into the new reference range with no swap. Two-sided",
-        "liquidity it reaches, as a share of the new reference liquidity. Seeds 10,000 to 10,399.",
+        "After a week at rest the vault is moved into the new reference range with no swap. Liquidity it",
+        "can rest on both sides of the price, as a share of a balanced vault's. Below the floor share the",
+        "mark is read only across the one-sided position. Seeds 10,000 to 10,399.",
         "",
-        "| volatility | mean | 25th percentile | 5th percentile | 1st percentile | opens that reach 10% | 20% | 25% | 33% |",
+        "| volatility | mean | 25th percentile | 5th percentile | 1st percentile | opens at or above 10% | 20% | 25% | 33% |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for j, sigma in enumerate((0.6, 1.0)):

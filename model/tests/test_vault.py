@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from clmath import LOG_TICK, amounts, interval, range_around
 from paths import START
 from policies import fit
-from rules import Params, strike, worst_gap
+from rules import MAX_SQRT, Params, strike, worst_gap
 from vault import DEAD, Refused, Vault, cap_rate
 
 P = Params()
@@ -31,8 +31,14 @@ def bonded(quote=QUOTE, capital=CAPITAL, times=1.0):
     return times * (cap_rate(P, START, quote) + P.margin) * capital
 
 
+def resting(quote=QUOTE, capital=CAPITAL):
+    """What a quote has to carry for a vault of this size at rest."""
+    return (quote * strike(P, 1.0, START).value(MAX_SQRT) + P.margin) * capital
+
+
 def spared(quote=QUOTE, capital=CAPITAL):
-    return bonded(quote, capital, (1 + P.spare) * (1 + quote) * 1.001)
+    """Just enough for a bid on a resting vault to be accepted."""
+    return 1.001 * (1 + P.spare) * resting(quote, capital)
 
 
 def seated(quote=QUOTE, bond=None, rest=True):
@@ -86,7 +92,7 @@ class Opening(unittest.TestCase):
 
     def test_the_vault_rests_in_the_reference_range_with_nothing_idle(self):
         v = seated()
-        self.assertTrue(v.moved)
+        self.assertTrue(v.rested)
         self.assertLess(v.book.x * START**2 + v.book.y, 1e-6)
         self.assertEqual({(leg.lo, leg.hi) for leg in v.book.legs}, {(v.frame.lo, v.frame.hi)})
         self.assertLessEqual(v.requirement(), v.bond)
@@ -205,10 +211,10 @@ class Seat(unittest.TestCase):
             v.reposition("mgr", v.frame.lo, up, WEEK + 60, START)
 
     def test_a_manager_bonded_at_the_minimum_loses_the_seat_after_paying_the_quote(self):
-        v = seated(bond=bonded(times=1.0))
+        v = seated(bond=spared())
         v.poke(2 * WEEK, START)
         self.assertIsNone(v.manager)
-        self.assertAlmostEqual(v.owed["mgr"][1], bonded() - QUOTE * CAPITAL, delta=1e-6)
+        self.assertAlmostEqual(v.owed["mgr"][1], spared() - QUOTE * CAPITAL, delta=1e-6)
         self.assertAlmostEqual(v.book.value(START), CAPITAL * (1 + QUOTE), delta=1e-6)
 
     def test_a_move_the_bond_does_not_cover_is_refused(self):
@@ -252,18 +258,27 @@ class Seat(unittest.TestCase):
     def test_a_bid_without_the_bond_for_the_vault_as_it_stands_is_refused(self):
         v = seated()
         with self.assertRaises(Refused):
-            v.bid("thin", 0.02, bonded(0.02), WEEK + 60, START)
+            v.bid("thin", 0.02, 0.99 * (1 + P.spare) * resting(0.02), WEEK + 60, START)
         with self.assertRaises(Refused):
             v.bid("absurd", 50.0, 1.0, WEEK + 60, START)
         self.assertIsNone(v.rival)
+        v.bid("real", 0.02, spared(0.02), WEEK + 60, START)
+
+    def test_a_bid_has_to_cover_the_book_the_manager_is_running(self):
+        v = seated()
+        narrow(v, 0.005)
+        self.assertGreater(v.requirement(), 2 * spared(0.004))
+        with self.assertRaises(Refused):
+            v.bid("rival", 0.004, spared(0.004), WEEK + 120, START)
+        v.bid("rival", 0.004, 1.001 * (1 + P.spare) * v.need(0.004, v.book, v.mark()), WEEK + 120, START)
 
     def test_a_rival_that_stops_covering_the_vault_can_be_displaced_at_any_quote(self):
         v = seated()
         v.bid("shield", 0.05, spared(0.05), WEEK + 60, START)
         with self.assertRaises(Refused):
             v.bid("real", 0.004, spared(0.004), WEEK + 70, START)
-        v.book.y += 0.1 * CAPITAL
-        v.bid("real", 0.004, spared(0.004, 1.1 * CAPITAL), WEEK + 80, START)
+        v.book.y += 0.2 * CAPITAL
+        v.bid("real", 0.004, spared(0.004, 1.2 * CAPITAL), WEEK + 80, START)
         self.assertEqual(v.rival.who, "real")
         self.assertEqual(v.owed["shield"][1], spared(0.05))
 
@@ -279,7 +294,7 @@ class Seat(unittest.TestCase):
         v = Vault(P, 0, START)
         with self.assertRaises(Refused):
             v.bid("squat", 50.0, 1.0, 10, START)
-        need = (1 + P.spare) * (cap_rate(P, START, QUOTE) + P.margin) * P.floor
+        need = (1 + P.spare) * resting(QUOTE, P.least)
         with self.assertRaises(Refused):
             v.bid("mgr", QUOTE, 0.99 * need, 10, START)
         v.bid("mgr", QUOTE, 1.01 * need, 10, START)
@@ -388,22 +403,33 @@ class Close(unittest.TestCase):
         self.assertEqual(v.deadline, 4 * WEEK)
 
     def test_a_flood_of_deposits_cannot_unseat_a_bonded_manager(self):
-        v = seated(bond=bonded(times=1.5))
+        v = seated(bond=3 * resting())
         x, y = tokens(10 * CAPITAL)
         v.commit("flood", x, y, WEEK + 60, START)
         v.commit("dan", x / 100, y / 100, WEEK + 70, START)
         v.poke(2 * WEEK, START)
         self.assertEqual(v.manager, "mgr")
         self.assertLessEqual(v.requirement(), v.bond)
-        room = v.bond / (cap_rate(P, START, QUOTE) + P.margin)
-        self.assertAlmostEqual(v.book.value(START), room, delta=1e-3)
+        self.assertLessEqual(v.need(v.quote, v.book, START), v.bond * (1 + 1e-9))
+        taken = v.book.value(START) - CAPITAL * (1 + QUOTE)
+        self.assertGreater(taken, 0.5 * CAPITAL)
+        self.assertLess(taken, 2 * CAPITAL)
         got = worth(v, "flood", START) + v.owed["flood"][0] * START**2 + v.owed["flood"][1]
         self.assertAlmostEqual(got, 10 * CAPITAL, delta=1.0)
         self.assertAlmostEqual(worth(v, "dan", START) / worth(v, "flood", START), 0.01, places=9)
 
+    def test_deposits_the_bond_covers_are_taken_whole(self):
+        v = seated(bond=0.2 * CAPITAL)
+        x, y = tokens(10 * CAPITAL)
+        v.commit("big", x, y, WEEK + 60, START)
+        v.poke(2 * WEEK, START)
+        self.assertNotIn("big", v.owed)
+        self.assertAlmostEqual(worth(v, "big", START), 10 * CAPITAL, delta=1.0)
+        self.assertLessEqual(v.requirement(), v.bond)
+
     def test_the_rest_runs_once_and_only_near_the_mark(self):
         v = seated(rest=False)
-        self.assertFalse(v.moved)
+        self.assertFalse(v.rested)
         with self.assertRaises(Refused):
             v.rest(WEEK, START * math.exp(0.5 * LOG_TICK * (P.guard + 5)))
         v.rest(WEEK, START * math.exp(0.5 * LOG_TICK * (P.guard - 5)))

@@ -85,7 +85,7 @@ class Agreement(unittest.TestCase):
             self.assertLessEqual(ibook.value(mark, False), ibook.value(mark, True))
             self.assertLessEqual(fixed.gap(iref, ibook, mark, False), fixed.gap(iref, ibook, mark, True))
             self.assertLessEqual(
-                fixed.settle(10**18, iref, ibook, mark, 0), max(0, fixed.gap(iref, ibook, mark, True))
+                fixed.settle(10**18, iref, ibook, mark), max(0, fixed.gap(iref, ibook, mark, True))
             )
 
 

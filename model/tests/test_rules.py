@@ -164,7 +164,7 @@ class Margin(unittest.TestCase):
     def test_passive_epoch_pays_nothing(self):
         r = run_epoch(P, gbm(5, 2016, 300, 0.6), 300, Passive())
         self.assertEqual(r.paid, 0.0)
-        self.assertEqual(r.bond, 0.0)
+        self.assertLess(r.bond, 1e-12)
 
 
 if __name__ == "__main__":

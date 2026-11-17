@@ -4,8 +4,8 @@ The vault's own pool with no other liquidity. An attacker pushes the price at th
 so the next block opens on it, an arbitrageur trades it back to the edge of the fee band, and the
 attacker pushes again, for as long as pays, ending at a deadline. The gain is the shift in the
 mark times how mismatched the book is against the line, taken at its largest (0.5 of capital per
-unit of price, a book held in one token). The floor is the share of the reference liquidity that
-rests across the whole reference range and cannot be moved.
+unit of price, a book held in one token). The floor is the share of a balanced vault's resting
+liquidity that stays in place whatever the manager does. Depth is taken as the floor alone.
 
 | floor | arbitrage every block: best profit, bps of capital | push | held, s | every 12 blocks | every 60 blocks |
 |---|---|---|---|---|---|
@@ -34,12 +34,13 @@ arbitrageur every block, and the vault above which it pays for a book held in on
 | 0.5% | 900 | 31.52 | 30,143 | 19,127,860 |
 | 2.0% | 900 | 125.14 | 425,723 | 68,041,641 |
 
-## The floor an open can supply
+## How one-sided an open is
 
-After a passive week the vault is moved into the new reference range with no swap. Two-sided
-liquidity it reaches, as a share of the new reference liquidity. Seeds 10,000 to 10,399.
+After a week at rest the vault is moved into the new reference range with no swap. Liquidity it
+can rest on both sides of the price, as a share of a balanced vault's. Below the floor share the
+mark is read only across the one-sided position. Seeds 10,000 to 10,399.
 
-| volatility | mean | 25th percentile | 5th percentile | 1st percentile | opens that reach 10% | 20% | 25% | 33% |
+| volatility | mean | 25th percentile | 5th percentile | 1st percentile | opens at or above 10% | 20% | 25% | 33% |
 |---|---|---|---|---|---|---|---|---|
 | 60% | 65% | 50% | 16% | 0% | 95.8% | 93.8% | 91.8% | 88.0% |
 | 100% | 47% | 12% | 0% | 0% | 76.0% | 71.8% | 68.8% | 63.8% |

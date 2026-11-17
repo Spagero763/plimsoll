@@ -73,6 +73,26 @@ Added after `exp_vault.py` was run once. H6 passed its two safety lines and fail
 
 - H7. Reported: the level by book (passive, half-widths 5%, 1% and the narrowest range the hook takes) and by how long before the deadline the book was last moved (60, 900, 3,600 and 7,200 seconds). Decision rule: if any book moved inside the lock leaves the level more than 2 bps worse than the same book moved before the lock, the book is frozen inside the lock along with everything else.
 
+## I. The vault's own tokens, the floor, and where the mark is read
+
+Two results forced another change. A2 showed that a price resting where the pool has no liquidity costs nothing to hold, so a mark read there can be set by anyone. And `results/inherit.md` showed what a reference struck as a balanced range does to a manager who does nothing: after one passive week the vault cannot be put back in balance without a swap, so against a balanced line it starts the next week needing 1.50% of capital in bond on average, ends behind in 35% of weeks, and its result has a standard deviation of 125 bps. Against its own tokens at rest it needs nothing, is never behind, and the standard deviation is 10 bps. A manager was being scored on tokens it inherited.
+
+The rules now: the line is the vault's own tokens placed across the reference range with no swap, plus the quote. A share of every position that rests is a floor the manager cannot move. The mark is read only across the range where that resting liquidity sits. To take or keep the seat a bond covers the book as it stands and the same tokens at rest, plus a margin. Inside the lock anyone can bring the vault back to rest.
+
+Written after `exp_inherit.py`, `exp_push.py` and the tests in `tests/test_floor.py`, and before any other experiment was rerun under these rules:
+
+- I1. Restated from tests: tokens at rest need no bond against their own line for any mix of the two; no accepted book is ahead of the line at any price whatever the tokens; no book worth the same needs more than the cap for its tokens; a price parked beyond the resting liquidity moves no settlement.
+- I2. The floor share is the 10% that A2a chose.
+- I3. H4 again. The move to rest runs with the pool price off the mark, so the vault does not land exactly on a line struck from its tokens at the mark. One test has already shown 18.9 bps of capital at a guard of 50 ticks, so the margins first listed are expected to fail and margins of 25 and 50 bps are added. Judged on vaults that were at rest through the close: ship a guard of 50 ticks with the smallest margin that covers every case, and if none does, a guard of 25. Reported: the same for books carried across the close as a manager left them, and how often bringing those to rest takes more than 1% of capital.
+- I4. `results/seat.md` again with the floor in place. G1 and H2 are judged again as written.
+- I5. `results/vault.md` again, with someone resting the vault inside each lock. H6's three lines are judged again as written. The first run's failed line stays on record in `results/vault_first_run.md`.
+
+Added after the first runs under section I, which changed two things and failed one line again.
+
+I3 was first run before a resting vault's one-sided position was tied to the mark: the largest miss was 27.37 bps of capital, which by the rule gave a margin of 50 bps. The half-year run then deadlocked: once the price left the resting liquidity the mark, which is read no further than that liquidity, could never come within the guard of the pool price again, so the vault could never be brought back to rest. Two changes fixed it. The guard compares the mark with the pool price as the mark reads it, and a vault coming to rest keeps its one-sided position on its own side of the mark as well as of the pool price, which is where the line's sits. I3 was run again after that: 24.71 bps, a margin of 25 bps. A rest that the bond does not cover is refused and can be tried again nearer the mark, so the margin decides how often that happens and not whether anything is safe.
+
+I5 passed its two safety lines and failed the drift line in the other direction from the first run: depositors ended 1.66 bps above the line at the true price, standard error 0.53. With the price inside the resting liquidity they are on the line (-0.16 and 0.20 bps, standard errors 0.25 and 0.12). The surplus is all in the closes struck with the price past the resting liquidity, where the mark reads the end of it and the manager is charged at that end. The line stays failed as worded.
+
 ## C. Epoch length
 
 - C1. With a ±20% reference at the 5 bps tier, the settlement difference between marking at the pool's time-weighted price and at the true price is at most 5% of the reference range's fee income over the epoch at the median and 10% at the 95th percentile. Test 7 days first. If it fails, test 14 and ship the shortest that passes.

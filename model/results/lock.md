@@ -10,9 +10,9 @@ it stood then. 60% volatility, weekly epochs, 60-second grid, seeds 10,000 to 10
 | book | error at the close, mean | standard deviation | choosing at the deadline | locked 900 s before | 1,800 s | 3,600 s |
 |---|---|---|---|---|---|---|
 | passive, quote 30 bps | -0.00 | 0.03 | 0.01 | 0.00 | 0.00 | -0.00 |
-| static 10% | -0.14 | 3.16 | 1.17 | 0.42 | 0.27 | 0.05 |
-| static 2% | -0.08 | 6.83 | 2.54 | 0.98 | 0.54 | -0.14 |
-| static 0.5% | -0.10 | 7.43 | 2.84 | 1.08 | 0.61 | -0.20 |
+| static 10% | -0.13 | 2.85 | 1.05 | 0.37 | 0.24 | 0.05 |
+| static 2% | -0.08 | 6.15 | 2.29 | 0.88 | 0.48 | -0.13 |
+| static 0.5% | -0.09 | 6.69 | 2.56 | 0.98 | 0.55 | -0.18 |
 
-Largest over the books: 2.84 at 0 s, 1.08 at 900 s, 0.61 at 1,800 s, 0.05 at 3,600 s.
+Largest over the books: 2.56 at 0 s, 0.98 at 900 s, 0.55 at 1,800 s, 0.05 at 3,600 s.
 H3. Shortest lock that keeps the choice under 0.5 bps for every book: 3,600 s.

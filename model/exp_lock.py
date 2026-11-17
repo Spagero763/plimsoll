@@ -37,7 +37,9 @@ def cell(seed):
     for name, (width, quote) in BOOKS.items():
         ref = strike(p, CAPITAL, start, quote)
         want = (ref.lo, ref.hi) if width is None else fit(ref, *range_around(start, width, p.spacing), start, p.spacing)
-        vaults[name] = (ref, concentrate(p, ref, Book(*amounts(held.liq, held.sa, held.sb, start)), *want, start))
+        book = Book(*amounts(held.liq, held.sa, held.sb, start))
+        book.rest(held.lo, held.hi, start, p.spacing, p.floor)
+        vaults[name] = (ref, concentrate(p, ref, book, *want, start))
     at = {STEPS - lock // DT: lock for lock in LOCKS}
     seen = {name: {} for name in BOOKS}
     pool, smooth = start, math.log(start)
