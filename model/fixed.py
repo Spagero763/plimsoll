@@ -84,8 +84,13 @@ class Book:
         return v
 
 
+def positions(ref):
+    """A reference is one position, or two when the vault's tokens do not balance."""
+    return ref if isinstance(ref, list) else [ref]
+
+
 def gap(ref, book, s, up):
-    return value(*ref, s, up) - book.value(s, not up)
+    return sum(value(*leg, s, up) for leg in positions(ref)) - book.value(s, not up)
 
 
 def _curve(liq, sa, sb, s):
@@ -104,7 +109,7 @@ MAX_SQRT = 1461446703485210103287273052203988822378723970342
 def worst_gap(ref, book, lo=MIN_SQRT, hi=MAX_SQRT - 1):
     """Largest gap at any sqrt price in [lo, hi]. The default is every price a pool can have."""
     cuts = {lo, hi}
-    for _, sa, sb in book.legs + [ref]:
+    for _, sa, sb in book.legs + positions(ref):
         for e in (sa, sb):
             if lo < e < hi:
                 cuts.add(e)
@@ -112,8 +117,11 @@ def worst_gap(ref, book, lo=MIN_SQRT, hi=MAX_SQRT - 1):
     worst = max(gap(ref, book, c, True) for c in cuts)
     for p, q in zip(cuts, cuts[1:]):
         mid = (p + q) // 2
-        a, active = _curve(*ref, mid)
-        a -= book.held0
+        a, active = -book.held0, 0
+        for leg in positions(ref):
+            la, ll = _curve(*leg, mid)
+            a += la
+            active += ll
         for leg in book.legs:
             la, ll = _curve(*leg, mid)
             a -= la

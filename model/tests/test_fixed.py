@@ -78,6 +78,28 @@ class Agreement(unittest.TestCase):
                 want = rules.worst_gap(fref, fbook, lo / fixed.Q96, hi / fixed.Q96)
             self.assertAlmostEqual(got, want, delta=TOLERANCE)
 
+    def test_a_reference_of_two_positions_matches_the_float_model(self):
+        rng = random.Random(14)
+        for i in range(4_000):
+            mark, iref, ibook, fref, fbook = case(rng)
+            tick = int(math.floor(2 * math.log(mark / fixed.Q96) / math.log(1.0001)))
+            edge = tick // 10 * 10
+            if i % 2:
+                lo, hi = edge + 10, edge + 10 + rng.randrange(1, 300) * 10
+            else:
+                lo, hi = edge - rng.randrange(1, 300) * 10, edge
+            liq = rng.randrange(1, max(2, iref[0]))
+            iwall = (liq, fixed.sqrt_price_at_tick(lo), fixed.sqrt_price_at_tick(hi))
+            fref.wall = (float(liq), lo, hi)
+            s = mark / fixed.Q96
+            both = [iref, iwall]
+            for up in (False, True):
+                self.assertAlmostEqual(fixed.gap(both, ibook, mark, up), rules.gap(fref, fbook, s), delta=TOLERANCE)
+            got = fixed.worst_gap(both, ibook)
+            want = rules.worst_gap(fref, fbook, fixed.MIN_SQRT / fixed.Q96, (fixed.MAX_SQRT - 1) / fixed.Q96)
+            self.assertAlmostEqual(got, want, delta=TOLERANCE)
+            self.assertGreaterEqual(got, fixed.worst_gap(iref, ibook))
+
     def test_rounding_never_favours_the_receiver(self):
         rng = random.Random(13)
         for _ in range(2_000):
