@@ -16,7 +16,7 @@ Every line of `BAR.md`, in the order it was registered, with where the result is
 | C1 | Settlement difference small against the reference's fee income | fail at 7 and at 14 days | `timing.md` |
 | T1 | Size of the difference between a close at the mark and at the price | reported | `timing.md` |
 | D1 to D4 | Manager pay rules | every pay rule was dropped for the quoted yield; the record of what was tried stays | `pay_tape.md` |
-| E | Epochs needed to tell skill from noise | not run yet | |
+| E | Epochs needed to tell a book from a manager who picks a width at random | reported: 16 to 190 weekly epochs for most books when each is seen on its own, and a book in the middle cannot be told apart | `skill.md` |
 | F | Integer model agrees with the float model | pass on 10,000 cases, for a reference of one position. A reference of two positions is not yet in the integer model | `test_fixed.py` |
 | G1 | No epoch short at the mark with a quote | pass: 0 of 30,090 | `seat.md` |
 | G2 | A manager who sandwiches its own reposition does not come out ahead | pass, 18 cases | `test_sandwich.py` |
