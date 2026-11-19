@@ -10,6 +10,7 @@ import {Hooks} from "v4-core/src/libraries/Hooks.sol";
 import {TickMath} from "v4-core/src/libraries/TickMath.sol";
 import {FullMath} from "v4-core/src/libraries/FullMath.sol";
 import {StateLibrary} from "v4-core/src/libraries/StateLibrary.sol";
+import {TransientStateLibrary} from "v4-core/src/libraries/TransientStateLibrary.sol";
 import {PoolKey} from "v4-core/src/types/PoolKey.sol";
 import {PoolIdLibrary} from "v4-core/src/types/PoolId.sol";
 import {Currency} from "v4-core/src/types/Currency.sol";
@@ -21,6 +22,7 @@ import {Slot, Commit, FIXED, MANAGED} from "../../src/types/Vault.sol";
 
 abstract contract Rig is Test, Deployers {
     using StateLibrary for IPoolManager;
+    using TransientStateLibrary for IPoolManager;
     using PoolIdLibrary for PoolKey;
 
     uint32 internal constant TAU = 900;
@@ -172,6 +174,9 @@ abstract contract Rig is Test, Deployers {
         }
         assertEq(key.currency0.balanceOf(address(hook)), sum0, "token0 not accounted for");
         assertEq(key.currency1.balanceOf(address(hook)), sum1, "token1 not accounted for");
+        // and nothing is left open between the hook and the pool manager
+        assertEq(manager.currencyDelta(address(hook), key.currency0), 0, "token0 left open with the pool");
+        assertEq(manager.currencyDelta(address(hook), key.currency1), 0, "token1 left open with the pool");
     }
 
     /// @dev The pool holds exactly the liquidity the hook has on its books: what the vault

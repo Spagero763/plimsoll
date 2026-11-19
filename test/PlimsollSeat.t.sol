@@ -463,6 +463,36 @@ contract PlimsollSeatTest is Rig {
         _accounted();
     }
 
+    function test_tradingInsideTheBlockOfTheCloseChangesNothingItDoesNotPayFor() public {
+        _seated(QUOTE);
+        _toDeadline();
+        uint160 at = hook.mark();
+        uint256 start = vm.snapshotState();
+
+        hook.poke();
+        uint256 bond = hook.seat().bond;
+        uint256 worth = _vaultWorth(at);
+        (int24 lower, int24 upper) = hook.frame();
+
+        // the same close after the price has been run to the end of the book and back
+        vm.revertToState(start);
+        uint160 home = _price();
+        _swapTo(-1700);
+        _swapToPrice(home, false);
+        uint256 fees = _vaultWorth(at) - (worth - (hook.seat().bond - bond));
+        assertGt(fees, 1e17);
+        hook.poke();
+
+        // struck at the same mark, around the same range. The fees the trade paid went to the
+        // vault and came off what the bond owed, and that is all that moved
+        (int24 lower2, int24 upper2) = hook.frame();
+        assertEq(lower2, lower);
+        assertEq(upper2, upper);
+        assertApproxEqRel(hook.seat().bond - bond, fees, 1e15);
+        assertApproxEqRel(_vaultWorth(at), worth, 1e12);
+        _accounted();
+    }
+
     // the bond
 
     function test_bondComesOutOnlyDownToWhatTheBookRequires() public {

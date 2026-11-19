@@ -451,6 +451,38 @@ contract PlimsollVaultTest is Rig {
         _accounted();
     }
 
+    function test_manyTinyExitsTakeNoMoreThanOneLargeOne() public {
+        _seeded();
+        vm.warp(block.timestamp + 1 days);
+        _swapTo(137);
+        uint160 price = _price();
+        uint256 shares = hook.sharesOf(bob);
+        uint256 start = vm.snapshotState();
+
+        vm.prank(bob);
+        (uint256 whole0, uint256 whole1) = hook.exit(600, 0, 0);
+        (uint256 after0, uint256 after1) = hook.tokensAt(price);
+
+        vm.revertToState(start);
+        uint256 dust0;
+        uint256 dust1;
+        vm.startPrank(bob);
+        for (uint256 i; i < 600; ++i) {
+            (uint256 out0, uint256 out1) = hook.exit(1, 0, 0);
+            dust0 += out0;
+            dust1 += out1;
+        }
+        vm.stopPrank();
+        assertLe(dust0, whole0);
+        assertLe(dust1, whole1);
+        (uint256 left0, uint256 left1) = hook.tokensAt(price);
+        assertGe(left0, after0);
+        assertGe(left1, after1);
+        assertEq(hook.sharesOf(bob), shares - 600);
+        _placed();
+        _accounted();
+    }
+
     // the deadline
 
     function test_closeIsStruckAtTheDeadlineMarkHoweverLateItRuns() public {
