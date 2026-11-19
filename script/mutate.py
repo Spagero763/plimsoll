@@ -89,16 +89,16 @@ def replace_nth(text, old, new, n):
 
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
-    if not WORK.exists():
-        shutil.copytree(ROOT, WORK, symlinks=True, ignore=shutil.ignore_patterns("model", ".git"))
+    # a frozen copy, so the repository can change while this runs
+    shutil.rmtree(WORK, ignore_errors=True)
+    shutil.copytree(ROOT, WORK, symlinks=True, ignore=shutil.ignore_patterns("model", ".git", "out", "cache"))
+    shutil.copytree(WORK / "src", WORK / "pristine")
     survived, broken = [], []
     for name, path, old, new, n in MUTANTS:
         if only not in name:
             continue
         shutil.rmtree(WORK / "src")
-        shutil.copytree(ROOT / "src", WORK / "src")
-        shutil.rmtree(WORK / "test")
-        shutil.copytree(ROOT / "test", WORK / "test")
+        shutil.copytree(WORK / "pristine", WORK / "src")
         target = WORK / "src" / path
         text = replace_nth(target.read_text(), old, new, n)
         if text is None:

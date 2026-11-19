@@ -270,6 +270,26 @@ contract PlimsollSeatTest is Rig {
         _accounted();
     }
 
+    function test_seatIsLostWhenItsBondNoLongerCarriesTheLeastVault() public {
+        _seated(QUOTE);
+        vm.startPrank(ann);
+        hook.exit(hook.sharesOf(ann), 0, 0);
+        vm.stopPrank();
+        vm.startPrank(bob);
+        hook.exit(hook.sharesOf(bob), 0, 0);
+        vm.stopPrank();
+        // almost nothing left to cover, so almost all of the bond can go
+        vm.startPrank(mgr);
+        hook.withdrawBond(hook.seat().bond - uint256(hook.requirement()) - 1e12);
+        vm.stopPrank();
+        assertLt(hook.seat().bond, _posts(QUOTE, LEAST) / 2);
+
+        _toDeadline();
+        hook.poke();
+        assertEq(hook.seat().holder, address(0));
+        _accounted();
+    }
+
     // deposits against the seat
 
     function test_depositsAreTakenOnlyAsFarAsTheBondCarries() public {
