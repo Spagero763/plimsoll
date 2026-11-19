@@ -184,7 +184,17 @@ abstract contract Rig is Test, Deployers {
     function _placed() internal view returns (uint256 total) {
         for (uint256 i; i < 3; ++i) {
             total += _matches(hook.position(i, true), i, true) + _matches(hook.position(i, false), i, false);
+            for (uint256 j = i + 1; j < 3; ++j) {
+                _apart(hook.position(i, true), hook.position(j, true));
+                _apart(hook.position(i, false), hook.position(j, false));
+            }
         }
+    }
+
+    /// @dev Two slots on one range would be one position in the pool, read twice.
+    function _apart(Slot memory a, Slot memory b) private pure {
+        if (a.liquidity == 0 || b.liquidity == 0) return;
+        assertFalse(a.lower == b.lower && a.upper == b.upper, "two slots on one range");
     }
 
     function _matches(Slot memory slot, uint256 i, bool floor) private view returns (uint128 liquidity) {

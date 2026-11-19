@@ -30,7 +30,9 @@ struct Tokens {
 /// @notice Where two token balances go when they are put into a range with no swap.
 /// @dev Slot 0 is across the whole range, as much as both balances allow. Slot 1 is token0
 /// left over, single-sided from the edge of the price's tick interval up to the top of the
-/// range. Slot 2 is token1 left over, from the bottom of the range up to that interval.
+/// range. Slot 2 is token1 left over, from the bottom of the range up to that interval. No two
+/// slots ever share a range: with the price outside the range a leftover would cover all of
+/// it, and is added to slot 0 instead.
 /// Liquidity rounds down and its cost rounds up, as the pool charges it, so the three never
 /// cost more than was given.
 library Placement {
@@ -56,7 +58,12 @@ library Placement {
         if (up < t.upper) {
             uint160 from = TickMath.getSqrtPriceAtTick(up);
             uint128 liquidity = _narrow(_for0(from, sqrtUpper, left0));
-            if (liquidity != 0) {
+            if (liquidity != 0 && up == t.lower) {
+                // with the price under the range this is the whole range again: one position
+                liquidity = _narrow(uint256(out[0].liquidity) + liquidity);
+                left0 = t.amount0 - SqrtPriceMath.getAmount0Delta(sqrtLower, sqrtUpper, liquidity, true);
+                out[0] = Placed(liquidity, t.lower, t.upper);
+            } else if (liquidity != 0) {
                 left0 -= SqrtPriceMath.getAmount0Delta(from, sqrtUpper, liquidity, true);
                 out[1] = Placed(liquidity, up, t.upper);
             }
@@ -64,7 +71,11 @@ library Placement {
         if (down > t.lower) {
             uint160 to = TickMath.getSqrtPriceAtTick(down);
             uint128 liquidity = _narrow(_for1(sqrtLower, to, left1));
-            if (liquidity != 0) {
+            if (liquidity != 0 && down == t.upper) {
+                liquidity = _narrow(uint256(out[0].liquidity) + liquidity);
+                left1 = t.amount1 - SqrtPriceMath.getAmount1Delta(sqrtLower, sqrtUpper, liquidity, true);
+                out[0] = Placed(liquidity, t.lower, t.upper);
+            } else if (liquidity != 0) {
                 left1 -= SqrtPriceMath.getAmount1Delta(sqrtLower, to, liquidity, true);
                 out[2] = Placed(liquidity, t.lower, down);
             }

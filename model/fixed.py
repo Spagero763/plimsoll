@@ -111,7 +111,8 @@ def place(x, y, lo, hi, spot, spacing, anchor=0, across=True):
 
 def place_slots(x, y, lo, hi, spot, spacing, anchor=0, across=True):
     """The same, always as three slots: across the range, token0 left over, token1 left over.
-    With across unset the first slot stays empty."""
+    With across unset the first slot stays empty. No two slots share a range: with the price
+    outside the range a leftover would cover all of it, and is added to the first instead."""
     sa, sb = sqrt_price_at_tick(lo), sqrt_price_at_tick(hi)
     liq = liquidity_for(spot, sa, sb, x, y)
     if anchor:
@@ -119,6 +120,7 @@ def place_slots(x, y, lo, hi, spot, spacing, anchor=0, across=True):
     if not across:
         liq = 0
     legs = [(0, 0, 0)] * 3
+    x_in, y_in = x, y
     if liq:
         u0, u1 = amounts(liq, sa, sb, spot, True)
         x, y = x - u0, y - u1
@@ -132,13 +134,21 @@ def place_slots(x, y, lo, hi, spot, spacing, anchor=0, across=True):
     if up < hi:
         su = sqrt_price_at_tick(up)
         l0 = liquidity_for0(su, sb, x)
-        if l0:
+        if l0 and up == lo:
+            l0 += legs[0][0]
+            x = x_in - amount0(sa, sb, l0, True)
+            legs[0] = (l0, lo, hi)
+        elif l0:
             x -= amount0(su, sb, l0, True)
             legs[1] = (l0, up, hi)
     if dn > lo:
         sd = sqrt_price_at_tick(dn)
         l1 = liquidity_for1(sa, sd, y)
-        if l1:
+        if l1 and dn == hi:
+            l1 += legs[0][0]
+            y = y_in - amount1(sa, sb, l1, True)
+            legs[0] = (l1, lo, hi)
+        elif l1:
             y -= amount1(sa, sd, l1, True)
             legs[2] = (l1, lo, dn)
     return legs, x, y

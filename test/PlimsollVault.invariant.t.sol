@@ -226,6 +226,9 @@ contract Crowd is Test {
         int24 upper = aligned + 10 + int24(int256(bound(above, 0, 250))) * 10;
         if (lower < bottom) lower = bottom;
         if (upper > top) upper = top;
+        // with the price outside the reference range, a range that starts at the end nearest it
+        if (tick < bottom) upper = bottom + (1 + int24(int256(bound(above, 0, 250)))) * 10;
+        if (tick >= top) lower = top - (1 + int24(int256(bound(below, 0, 250)))) * 10;
         vm.prank(hook.seat().holder);
         hook.reposition(lower, upper, 0, type(uint160).max);
     }

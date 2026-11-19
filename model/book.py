@@ -147,11 +147,20 @@ class Book:
             dn, up = min(dn, below), max(up, above)
         up, dn = max(up, lo), min(dn, hi)
         if self.x * spot * spot > dust and up < hi:
-            self.legs.append(Leg(self.x / (1 / sqrt_at(up) - 1 / sb), up, hi))
+            self._add(self.x / (1 / sqrt_at(up) - 1 / sb), up, hi)
             self.x = 0.0
         if self.y > dust and dn > lo:
-            self.legs.append(Leg(self.y / (sqrt_at(dn) - sa), lo, dn))
+            self._add(self.y / (sqrt_at(dn) - sa), lo, dn)
             self.y = 0.0
+
+    def _add(self, liq, lo, hi):
+        """One position a range: with the price outside the range a leftover covers all of
+        it, and joins what is already there."""
+        for leg in self.legs:
+            if (leg.lo, leg.hi) == (lo, hi) and leg.f0 == 0.0 and leg.f1 == 0.0:
+                leg.liq += liq
+                return
+        self.legs.append(Leg(liq, lo, hi))
 
     def move(self, lo, hi, spot, spacing):
         self.withdraw(spot)

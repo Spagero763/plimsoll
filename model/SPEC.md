@@ -12,7 +12,7 @@ The vault never swaps. Every move is tokens taken out of positions and put back 
 
 ## At rest
 
-The reference range is the aligned range `[mark / (1 + w), mark * (1 + w)]`: the half-width as a whole number of ticks either side of the mark's own tick, 1,823 for 20%, widened to the tick spacing. Tokens are at rest when they sit in it with no swap: as much liquidity across the whole range as both tokens allow, and whatever is left over single-sided, from the edge of the price's tick interval to the end of the range on its own side.
+The reference range is the aligned range `[mark / (1 + w), mark * (1 + w)]`: the half-width as a whole number of ticks either side of the mark's own tick, 1,823 for 20%, widened to the tick spacing. Tokens are at rest when they sit in it with no swap: as much liquidity across the whole range as both tokens allow, and whatever is left over single-sided, from the edge of the price's tick interval to the end of the range on its own side. With the price outside the range a leftover would cover the whole range, and is then part of the position across it: no two positions ever share a range.
 
 `rest()` puts the vault at rest in the new reference range. Anyone can call it, once an epoch, after the close and outside the lock. It runs only while the pool price, as the mark reads it, is within `guard` ticks of the mark, and only if the bond covers the result. The pool price is taken at the middle of its tick, the way the mark takes it.
 

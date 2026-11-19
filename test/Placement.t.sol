@@ -113,4 +113,32 @@ contract PlacementTest is Test {
         if (out[1].liquidity != 0) assertGt(TickMath.getSqrtPriceAtTick(out[1].lower), sqrtPrice);
         if (out[2].liquidity != 0) assertLe(TickMath.getSqrtPriceAtTick(out[2].upper), sqrtPrice);
     }
+
+    /// @dev Where a unit of liquidity costs thousands of units of token0, what is left after the
+    /// position across the range can afford another unit of it.
+    function testFuzz_noTwoSlotsShareARange(uint256 amount, int24 tick, uint16 beyond, uint16 width, bool under)
+        public
+        pure
+    {
+        amount = bound(amount, 1e15, 2 ** 80);
+        tick = int24(bound(tick, -204_000, -199_000));
+        int24 lower;
+        int24 upper;
+        if (under) {
+            lower = tick / 10 * 10 + int24(uint24(bound(beyond, 0, 300))) * 10;
+            upper = lower + int24(uint24(bound(width, 1, 400))) * 10;
+        } else {
+            upper = tick / 10 * 10 - 10 - int24(uint24(bound(beyond, 0, 300))) * 10;
+            lower = upper - int24(uint24(bound(width, 1, 400))) * 10;
+        }
+        uint160 sqrtPrice = TickMath.getSqrtPriceAtTick(tick);
+        uint256 dollars = amount * sqrtPrice / 2 ** 96 * sqrtPrice / 2 ** 96;
+        (Placed[3] memory out,,) = Placement.place(Tokens(amount, dollars, lower, upper, sqrtPrice, 0, 10, true));
+        for (uint256 i; i < 3; ++i) {
+            for (uint256 j = i + 1; j < 3; ++j) {
+                if (out[i].liquidity == 0 || out[j].liquidity == 0) continue;
+                assertFalse(out[i].lower == out[j].lower && out[i].upper == out[j].upper);
+            }
+        }
+    }
 }
