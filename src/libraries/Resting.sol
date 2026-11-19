@@ -30,7 +30,7 @@ library Resting {
     function rest(Vault storage v) external {
         if (v.rested) revert IPlimsoll.AlreadyRested();
         if (Ledger.locked(v)) revert IPlimsoll.Locked();
-        (int24 tick,) = Ledger.seen(v);
+        int24 tick = Ledger.seen(v);
         if (Ledger.off(v, tick)) revert IPlimsoll.PriceOffMark();
         Plan memory plan = _plan(v);
         if (!plan.covered) revert IPlimsoll.BondShort();
@@ -40,7 +40,7 @@ library Resting {
     /// @notice Rests if it can and does nothing if it cannot.
     function attempt(Vault storage v) external {
         if (v.rested || Ledger.locked(v)) return;
-        (int24 tick,) = Ledger.seen(v);
+        int24 tick = Ledger.seen(v);
         if (Ledger.off(v, tick)) return;
         Plan memory plan = _plan(v);
         if (plan.covered) _rest(v, plan);
@@ -151,9 +151,9 @@ library Resting {
             any = true;
         }
         if (any) {
-            v.spanned = true;
-            v.spanLower = lower;
-            v.spanUpper = upper;
+            v.clock.spanned = true;
+            v.clock.spanLower = lower;
+            v.clock.spanUpper = upper;
         }
     }
 }

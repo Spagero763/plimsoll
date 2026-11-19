@@ -1,0 +1,15 @@
+{
+  "bid": "128722",
+  "commit": "198066",
+  "exit": "360559",
+  "poke: close alone, the bond paying": "343661",
+  "poke: close with two deposits and a new seat, then rest": "1184933",
+  "reposition": "983513",
+  "requote": "6483",
+  "rest": "947032",
+  "swap on a pool with no hook": "73124",
+  "swap, first of a block": "85257",
+  "swap, later in the block": "76742",
+  "withdraw": "12625",
+  "withdrawBond": "303287"
+}

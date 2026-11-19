@@ -95,7 +95,7 @@ library Deposits {
         if (v.seat.holder == address(0)) return k;
         Book memory held = Ledger.book(v);
         Book memory owed = Ledger.line(v);
-        uint160[2] memory prices = [Ledger.mark(v), v.openPrice];
+        uint160[2] memory prices = [Ledger.mark(v), Ledger.openPrice(v)];
         for (uint256 i; i < 2; ++i) {
             uint256 worth = MarginMath.value(held, prices[i], true);
             if (worth == 0) continue;

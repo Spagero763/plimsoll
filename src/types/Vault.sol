@@ -65,8 +65,11 @@ struct Bid {
     uint256 most;
 }
 
-struct Vault {
-    // one slot, read and written by the first swap of every block
+/// @dev One slot: everything a swap reads, and all the first swap of a block writes.
+/// `smoothed` is the mark as a tick with 32 fractional bits. `openTick` is the tick the block
+/// opened on. Both are read no further than the span, the positions that held a real share
+/// of the vault when it last came to rest.
+struct Clock {
     int64 smoothed;
     uint32 time;
     uint32 tau;
@@ -75,8 +78,12 @@ struct Vault {
     bool spanned;
     int24 spanLower;
     int24 spanUpper;
-    // the price the block opened on, and the mark as it stood at the last deadline
-    uint160 openPrice;
+    int24 openTick;
+}
+
+struct Vault {
+    Clock clock;
+    // the mark as it stood at the last deadline
     int64 snap;
     bool rested;
     uint32 epoch;

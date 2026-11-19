@@ -408,6 +408,41 @@ contract PlimsollSeatTest is Rig {
         _accounted();
     }
 
+    function test_whatWasSetAsideEarnsItsOwnFeesUntilItIsPaid() public {
+        _seated(0);
+        _earnFees(4);
+        _toDeadline();
+        _swapTo(400);
+        uint160 at = hook.mark();
+        uint256 worth = _vaultWorth(at);
+        uint256 kept = worth - _lineWorth(at);
+        _closeOnly();
+        uint160 parked = _price();
+        uint256 start = vm.snapshotState();
+
+        hook.claim();
+        (uint256 owed0, uint256 owed1) = hook.owed(mgr);
+        uint256 atOnce = _worth(owed0, owed1, parked);
+
+        // the same claim after the price has traded away and back through every position
+        vm.revertToState(start);
+        uint256 before = _vaultWorth(parked);
+        for (uint256 i; i < 3; ++i) {
+            _swapTo(-600);
+            _swapToPrice(parked, false);
+        }
+        uint256 earned = _vaultWorth(parked) - before;
+        assertGt(earned, 1e18);
+        hook.claim();
+        (owed0, owed1) = hook.owed(mgr);
+        uint256 later = _worth(owed0, owed1, parked);
+
+        // its share of the fees is what its share of the liquidity earned, no more and no less
+        assertApproxEqRel(later - atOnce, earned * kept / (worth - kept), 2e16);
+        _placed();
+        _accounted();
+    }
+
     // the bond
 
     function test_bondComesOutOnlyDownToWhatTheBookRequires() public {

@@ -33,10 +33,10 @@ library Close {
         _join(v, at, _room(v, at, tick, worth));
         _strike(v, at);
 
-        uint32 deadline = v.deadline;
+        uint32 deadline = v.clock.deadline;
         emit IPlimsoll.Closed(deadline, at, v.frameLower, v.frameUpper);
-        v.deadline = block.timestamp - deadline > v.lock ? uint32(block.timestamp) + v.epoch : deadline + v.epoch;
-        v.snapped = false;
+        v.clock.deadline = block.timestamp - deadline > v.lock ? uint32(block.timestamp) + v.epoch : deadline + v.epoch;
+        v.clock.snapped = false;
         v.rested = false;
     }
 

@@ -10,12 +10,26 @@ import {FullMath} from "v4-core/src/libraries/FullMath.sol";
 import {FixedPoint128} from "v4-core/src/libraries/FixedPoint128.sol";
 import {SqrtPriceMath} from "v4-core/src/libraries/SqrtPriceMath.sol";
 import {PoolKey} from "v4-core/src/types/PoolKey.sol";
+import {PoolId} from "v4-core/src/types/PoolId.sol";
 import {Currency} from "v4-core/src/types/Currency.sol";
 import {IPlimsoll} from "../interfaces/IPlimsoll.sol";
 import {Change, Changes} from "../base/Custody.sol";
 import {Mark} from "./Mark.sol";
 import {MarginMath, Leg, Book} from "./MarginMath.sol";
-import {Vault, Slot, FEE, TICK_SPACING, REACH, GUARD, WAD, MARGIN, SLACK, FIXED, MANAGED} from "../types/Vault.sol";
+import {
+    Vault,
+    Clock,
+    Slot,
+    FEE,
+    TICK_SPACING,
+    REACH,
+    GUARD,
+    WAD,
+    MARGIN,
+    SLACK,
+    FIXED,
+    MANAGED
+} from "../types/Vault.sol";
 
 /// @dev Fees a set of positions is owed, split between the vault and whatever closes have
 /// set aside inside the same positions.
@@ -40,41 +54,46 @@ library Ledger {
 
     // prices and time
 
-    /// @notice The pool's tick and price, read no further than the positions that held a real
-    /// share of the vault when it last came to rest. A price past either end reads as the end.
+    /// @notice The pool's tick, read no further than the positions that held a real share of
+    /// the vault when it last came to rest. A price past either end reads as the end.
     /// @dev The tick is taken from the price, not from slot0: on an exact tick boundary the pool
     /// reports the tick below after a swap down and the tick itself after a swap up.
-    function seen(Vault storage v) internal view returns (int24 tick, uint160 price) {
-        (price,,,) = v.pool.getSlot0(v.id);
+    function seen(IPoolManager pool, PoolId id, Clock memory c) internal view returns (int24 tick) {
+        (uint160 price,,,) = pool.getSlot0(id);
         tick = TickMath.getTickAtSqrtPrice(price);
-        if (v.spanned) {
-            if (tick < v.spanLower) {
-                tick = v.spanLower;
-                price = TickMath.getSqrtPriceAtTick(tick);
-            } else if (tick >= v.spanUpper) {
-                tick = v.spanUpper - 1;
-                price = TickMath.getSqrtPriceAtTick(v.spanUpper);
-            }
+        if (c.spanned) {
+            if (tick < c.spanLower) tick = c.spanLower;
+            else if (tick >= c.spanUpper) tick = c.spanUpper - 1;
         }
+    }
+
+    function seen(Vault storage v) internal view returns (int24) {
+        return seen(v.pool, v.id, v.clock);
     }
 
     /// @notice Whether a pool tick, taken at its middle as the mark takes it, is past the guard.
     function off(Vault storage v, int24 tick) internal view returns (bool) {
-        int256 gap = int256(tick) * Mark.ONE + Mark.HALF - v.smoothed;
+        int256 gap = int256(tick) * Mark.ONE + Mark.HALF - v.clock.smoothed;
         return (gap < 0 ? -gap : gap) > int256(GUARD) * Mark.ONE;
     }
 
     function mark(Vault storage v) internal view returns (uint160) {
-        return Mark.sqrtPrice(v.smoothed);
+        return Mark.sqrtPrice(v.clock.smoothed);
+    }
+
+    /// @notice The price the block opened on, taken at the middle of its tick as the mark
+    /// takes it.
+    function openPrice(Vault storage v) internal view returns (uint160) {
+        return Mark.sqrtPrice(int64(int256(v.clock.openTick) * Mark.ONE + Mark.HALF));
     }
 
     function locked(Vault storage v) internal view returns (bool) {
-        return block.timestamp + v.lock >= v.deadline;
+        return block.timestamp + v.lock >= v.clock.deadline;
     }
 
     /// @notice The incumbent's last word comes one lock-length before bids close.
     function settled(Vault storage v) internal view returns (bool) {
-        return block.timestamp + 2 * uint256(v.lock) >= v.deadline;
+        return block.timestamp + 2 * uint256(v.lock) >= v.clock.deadline;
     }
 
     function floorTick(int24 tick) internal pure returns (int24) {
@@ -125,14 +144,28 @@ library Ledger {
     /// @notice What the vault holds: the floor, the managed positions, idle tokens and its
     /// share of the fees those positions are owed.
     function book(Vault storage v) internal view returns (Book memory) {
+        return _book(v, true);
+    }
+
+    /// @param joined Whether the floor and the managed part count as one position where they
+    /// share a range. Valuing them as one is cheaper. The pool pays them out as two, each
+    /// rounded down, so anything that has to match the pool to the unit keeps them apart.
+    function _book(Vault storage v, bool joined) private view returns (Book memory) {
         Leg[] memory legs = new Leg[](6);
         Fees memory f;
         uint256 n;
         for (uint256 i; i < 3; ++i) {
-            n = _leg(legs, n, v.floor[i], v.floor[i].liquidity);
-            n = _leg(legs, n, v.legs[i], v.legs[i].liquidity);
-            owed(v, v.floor[i], v.floorAside[i], FIXED, f);
-            owed(v, v.legs[i], v.legsAside[i], MANAGED, f);
+            Slot memory fixed_ = v.floor[i];
+            Slot memory moved = v.legs[i];
+            uint256 both = uint256(fixed_.liquidity) + moved.liquidity;
+            if (joined && fixed_.lower == moved.lower && fixed_.upper == moved.upper && both <= type(uint128).max) {
+                n = _leg(legs, n, fixed_, uint128(both));
+            } else {
+                n = _leg(legs, n, fixed_, fixed_.liquidity);
+                n = _leg(legs, n, moved, moved.liquidity);
+            }
+            owed(v, fixed_, v.floorAside[i], FIXED, f);
+            owed(v, moved, v.legsAside[i], MANAGED, f);
         }
         assembly ("memory-safe") {
             mstore(legs, n)
@@ -215,7 +248,7 @@ library Ledger {
     /// @notice Both balances the vault would hold if every position were closed with the pool
     /// at this price: positions from liquidity and range, plus fees owed and idle tokens.
     function tokensAt(Vault storage v, uint160 at) internal view returns (uint256 amount0, uint256 amount1) {
-        Book memory b = book(v);
+        Book memory b = _book(v, false);
         amount0 = b.held0;
         amount1 = b.held1;
         for (uint256 i; i < b.legs.length; ++i) {

@@ -83,6 +83,8 @@ library MarginMath {
 
         worst = type(int256).min;
         for (uint256 i; i < count; ++i) {
+            // positions that share an edge give the same price twice
+            if (i != 0 && cuts[i] == cuts[i - 1]) continue;
             int256 g = gap(line, book, uint160(cuts[i]), true);
             if (g > worst) worst = g;
         }

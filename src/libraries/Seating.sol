@@ -27,7 +27,7 @@ library Seating {
         if (msg.sender == v.seat.holder || quote > MAX_QUOTE) revert IPlimsoll.BidRefused();
         uint160 at = Ledger.mark(v);
         uint256 stake = _stake(v, at);
-        if (bond < Ledger.need(v, at, int24(v.smoothed >> 32), quote, stake + stake * SPARE / 100)) {
+        if (bond < Ledger.need(v, at, int24(v.clock.smoothed >> 32), quote, stake + stake * SPARE / 100)) {
             revert IPlimsoll.BondShort();
         }
         Bid memory rival = v.rival;
