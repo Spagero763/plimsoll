@@ -77,7 +77,7 @@ A reposition names one range. The hook removes everything but the floor and adds
 - the bond covers the result,
 - the pool price is inside the bound the caller passed.
 
-The fourth condition is what "may only concentrate" means. Tokens held idle beat the same tokens at rest at every price, and so does any placement that provides less liquidity than the vault at rest. Without the condition a manager who withheld liquidity would need no bond, never end an epoch behind, and outbid everyone who provided it. With it, a manager gets ahead of the line only by earning fees. It is checked with the same scan as the requirement. The contract allows the moved book 64 units of liquidity a position and 64 of each token over the ceiling, which is what its own rounding can come to, and nothing in proportion to the vault.
+The fourth condition is what "may only concentrate" means. Tokens held idle beat the same tokens at rest at every price, and so does any placement that provides less liquidity than the vault at rest. Without the condition a manager who withheld liquidity would need no bond, never end an epoch behind, and outbid everyone who provided it. With it, a manager gets ahead of the line only by earning fees. It is checked with the same scan as the requirement. The contract allows the moved book 64 units of liquidity a position over the ceiling, and of each token what 64 units of liquidity across the reference range can hold. That is more than its own rounding can come to whatever the two tokens' units are worth against each other, and nothing in proportion to the vault.
 
 ## Epochs and the lock
 

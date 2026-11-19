@@ -9,7 +9,7 @@ import {Change} from "../base/Custody.sol";
 import {Ledger, Fees} from "./Ledger.sol";
 import {MarginMath, Book} from "./MarginMath.sol";
 import {Placement, Placed, Tokens} from "./Placement.sol";
-import {Vault, Slot, Bid, TICK_SPACING, STEP, SPARE, MAX_QUOTE, SLACK, MANAGED} from "../types/Vault.sol";
+import {Vault, Slot, Bid, TICK_SPACING, STEP, SPARE, MAX_QUOTE, MANAGED} from "../types/Vault.sol";
 
 /// @notice The seat: how it is bid for, what its holder may do with the book, and the bond
 /// that stands behind the line.
@@ -128,14 +128,21 @@ library Seating {
         _move(v, lower, upper, price);
 
         Book memory held = Ledger.book(v);
-        uint256 worth = MarginMath.value(held, price, false);
-        if (upper < v.frameUpper && v.idle0 > SLACK && MarginMath.quote(v.idle0, price, false) > worth / 1e9) {
-            revert IPlimsoll.IdleRefused();
-        }
-        if (lower > v.frameLower && v.idle1 > SLACK && v.idle1 > worth / 1e9) revert IPlimsoll.IdleRefused();
+        _nothingIdle(v, held, lower, upper, price);
         if (MarginMath.requirement(held, Ledger.ceiling(v, held)) > 0) revert IPlimsoll.Ahead();
         if (int256(v.seat.bond) < MarginMath.requirement(Ledger.line(v), held)) revert IPlimsoll.BondShort();
         emit IPlimsoll.Repositioned(msg.sender, lower, upper);
+    }
+
+    /// @dev A token stays undeployed only where the reference range has no tick left on its
+    /// side of the price, or as the dust a placement cannot place.
+    function _nothingIdle(Vault storage v, Book memory held, int24 lower, int24 upper, uint160 price) private view {
+        uint256 worth = MarginMath.value(held, price, false);
+        (uint256 dust0, uint256 dust1) = Ledger.dust(v);
+        if (upper < v.frameUpper && v.idle0 > dust0 && MarginMath.quote(v.idle0, price, false) > worth / 1e9) {
+            revert IPlimsoll.IdleRefused();
+        }
+        if (lower > v.frameLower && v.idle1 > dust1 && v.idle1 > worth / 1e9) revert IPlimsoll.IdleRefused();
     }
 
     /// @dev Inside the reference range and around the price. With the price outside the

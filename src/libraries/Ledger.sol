@@ -188,11 +188,22 @@ library Ledger {
         assembly ("memory-safe") {
             mstore(legs, n)
         }
+        (uint256 dust0, uint256 dust1) = dust(v);
         return Book(
             legs,
-            v.baseIdle0 + v.earned0 + (held.held0 - v.idle0) + SLACK,
-            v.baseIdle1 + v.earned1 + (held.held1 - v.idle1) + SLACK
+            v.baseIdle0 + v.earned0 + (held.held0 - v.idle0) + dust0,
+            v.baseIdle1 + v.earned1 + (held.held1 - v.idle1) + dust1
         );
+    }
+
+    /// @notice What a few units of liquidity across the reference range can hold of each
+    /// token: more than the rounding of a placement can leave unplaced, whatever the two
+    /// tokens' units are worth against each other.
+    function dust(Vault storage v) internal view returns (uint256 dust0, uint256 dust1) {
+        uint160 bottom = TickMath.getSqrtPriceAtTick(v.frameLower);
+        uint160 top = TickMath.getSqrtPriceAtTick(v.frameUpper);
+        dust0 = SqrtPriceMath.getAmount0Delta(bottom, top, uint128(SLACK), true) + SLACK;
+        dust1 = SqrtPriceMath.getAmount1Delta(bottom, top, uint128(SLACK), true) + SLACK;
     }
 
     function _leg(Leg[] memory legs, uint256 n, Slot memory slot, uint128 liquidity) private pure returns (uint256) {

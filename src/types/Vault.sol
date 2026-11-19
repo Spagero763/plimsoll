@@ -25,7 +25,8 @@ uint256 constant STEP = 1e14;
 /// @dev Room a bid has to leave over the vault as it stands, and deposits over the bond, in percent.
 uint256 constant SPARE = 10;
 uint64 constant MAX_QUOTE = 1e18;
-/// @dev Units of liquidity and of each token a moved book may stand over the ceiling by rounding.
+/// @dev Units of liquidity a moved book may stand over the ceiling by rounding, in each position
+/// and, across the reference range, in each token.
 uint256 constant SLACK = 64;
 
 bytes32 constant FIXED = bytes32(uint256(1));

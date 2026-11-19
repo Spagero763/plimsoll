@@ -5,10 +5,12 @@ import {Test, Vm} from "forge-std/Test.sol";
 import {IPoolManager} from "v4-core/src/interfaces/IPoolManager.sol";
 import {TickMath} from "v4-core/src/libraries/TickMath.sol";
 import {FullMath} from "v4-core/src/libraries/FullMath.sol";
+import {SqrtPriceMath} from "v4-core/src/libraries/SqrtPriceMath.sol";
 import {StateLibrary} from "v4-core/src/libraries/StateLibrary.sol";
 import {PoolKey} from "v4-core/src/types/PoolKey.sol";
 import {PoolIdLibrary} from "v4-core/src/types/PoolId.sol";
 import {Currency} from "v4-core/src/types/Currency.sol";
+import {IHooks} from "v4-core/src/interfaces/IHooks.sol";
 import {SwapParams} from "v4-core/src/types/PoolOperation.sol";
 import {PoolSwapTest} from "v4-core/src/test/PoolSwapTest.sol";
 import {Plimsoll} from "../src/Plimsoll.sol";
@@ -29,6 +31,9 @@ contract Crowd is Test {
     PoolKey internal key;
     address[] internal actors;
     uint256 internal least;
+    uint256 internal most0;
+    uint256 internal most1;
+    int256 internal home;
 
     bool public exitFailed;
     bool public exitUnfair;
@@ -65,14 +70,16 @@ contract Crowd is Test {
         PoolSwapTest router_,
         PoolKey memory key_,
         address[] memory actors_,
-        uint256 least_
+        uint256[3] memory sizes
     ) {
         hook = hook_;
         manager = manager_;
         router = router_;
         key = key_;
         actors = actors_;
-        least = least_;
+        (least, most0, most1) = (sizes[0], sizes[1], sizes[2]);
+        (uint160 price,,,) = manager_.getSlot0(key_.toId());
+        home = TickMath.getTickAtSqrtPrice(price);
     }
 
     function _actor(uint256 who) internal view returns (address) {
@@ -96,8 +103,8 @@ contract Crowd is Test {
     // depositors
 
     function commit(uint256 who, uint256 amount0, uint256 amount1, uint256 shape) external counted {
-        amount0 = bound(amount0, 0, 1e22);
-        amount1 = bound(amount1, 0, 1e22);
+        amount0 = bound(amount0, 0, most0);
+        amount1 = bound(amount1, 0, most1);
         if (shape % 5 == 0) amount0 = 0;
         if (shape % 7 == 0) amount1 = 0;
         uint256 m = hook.mark();
@@ -127,12 +134,14 @@ contract Crowd is Test {
         (uint160 price,,,) = manager.getSlot0(key.toId());
         (uint256 held0, uint256 held1) = hook.tokensAt(price);
 
+        (uint256 grain0, uint256 grain1) = _grain();
         vm.prank(actor);
         try hook.exit(shares, 0, 0) returns (uint256 out0, uint256 out1) {
             ++exits;
             (uint256 left0, uint256 left1) = hook.tokensAt(price);
             if (
-                _unfair(held0, out0, left0, shares, supply, whole) || _unfair(held1, out1, left1, shares, supply, whole)
+                _unfair([held0, out0, left0, whole ? grain0 : type(uint256).max], shares, supply)
+                    || _unfair([held1, out1, left1, whole ? grain1 : type(uint256).max], shares, supply)
             ) {
                 exitUnfair = true;
                 unfair = [held0, out0, held1, out1];
@@ -142,17 +151,24 @@ contract Crowd is Test {
         }
     }
 
-    /// @dev The leaver gets no more than its slice, and all of it to within the rounding of six
-    /// positions where no line holds any back. What is left backs each remaining share with no
-    /// less than before.
-    function _unfair(uint256 held, uint256 out, uint256 left, uint256 shares, uint256 supply, bool whole)
-        internal
-        pure
-        returns (bool)
-    {
-        uint256 slice = held * shares / supply;
-        if (out > slice + 8 || (whole && slice > out + 16)) return true;
-        return (left + 16) * supply < held * (supply - shares);
+    /// @dev What rounding six positions down by a unit of liquidity each can cost a leaver.
+    function _grain() internal view returns (uint256 grain0, uint256 grain1) {
+        (int24 lower, int24 upper) = hook.frame();
+        uint160 bottom = TickMath.getSqrtPriceAtTick(lower);
+        uint160 top = TickMath.getSqrtPriceAtTick(upper);
+        grain0 = SqrtPriceMath.getAmount0Delta(bottom, top, 6, true) + 16;
+        grain1 = SqrtPriceMath.getAmount1Delta(bottom, top, 6, true) + 16;
+    }
+
+    /// @dev The leaver gets no more than its slice, and all of it to within that rounding
+    /// where no line holds any back. What is left backs each remaining share with no less
+    /// than before.
+    /// @param t What the vault held of one token, what the leaver got, what is left, and the
+    /// most the leaver can be short.
+    function _unfair(uint256[4] memory t, uint256 shares, uint256 supply) internal pure returns (bool) {
+        uint256 slice = t[0] * shares / supply;
+        if (t[1] > slice + 8 || (t[3] != type(uint256).max && slice > t[1] + t[3])) return true;
+        return (t[2] + 16) * supply < t[0] * (supply - shares);
     }
 
     // the seat
@@ -165,13 +181,13 @@ contract Crowd is Test {
         hook.bid(
             uint64(quote % 3 == 0 ? 0 : bound(quote, 0, 2e16)),
             bond,
-            most % 4 == 0 ? bound(most, 0, 1e23) : type(uint256).max
+            most % 4 == 0 ? bound(most, 0, 10 * most1) : type(uint256).max
         );
     }
 
     function raiseBid(uint256 amount) external counted {
         vm.prank(hook.rival().who);
-        hook.raiseBid(bound(amount, 1, 1e21));
+        hook.raiseBid(bound(amount, 1, most1 / 10));
     }
 
     function requote(uint256 by) external counted {
@@ -187,7 +203,7 @@ contract Crowd is Test {
 
     function addBond(uint256 amount) external counted {
         vm.prank(hook.seat().holder);
-        hook.addBond(bound(amount, 1, 1e21));
+        hook.addBond(bound(amount, 1, most1 / 10));
     }
 
     function withdrawBond(uint256 portion) external counted {
@@ -231,8 +247,8 @@ contract Crowd is Test {
     function swap(int256 by) external {
         (uint160 price,,,) = manager.getSlot0(key.toId());
         int256 tick = TickMath.getTickAtSqrtPrice(price) + bound(by, -400, 400);
-        if (tick < -9000) tick = -9000;
-        if (tick > 9000) tick = 9000;
+        if (tick < home - 9000) tick = home - 9000;
+        if (tick > home + 9000) tick = home + 9000;
         uint160 target = TickMath.getSqrtPriceAtTick(int24(tick));
         if (target == price) return;
         router.swap(key, SwapParams(target < price, -int256(1e30), target), PoolSwapTest.TestSettings(false, false), "");
@@ -256,25 +272,26 @@ contract Crowd is Test {
     }
 }
 
-/// forge-config: default.invariant.runs = 64
-/// forge-config: default.invariant.depth = 512
-/// forge-config: long.invariant.runs = 600
-/// forge-config: long.invariant.depth = 512
-contract PlimsollVaultInvariantTest is Rig {
+abstract contract VaultInvariants is Rig {
     Crowd internal crowd;
     uint256 internal nobodys;
+    uint256 internal dead;
 
-    function setUp() public {
+    /// @param sizes The least vault a seat is bonded for, and the most of each token a single
+    /// deposit brings.
+    function _begin(uint160 price, uint256 dead_, uint256[3] memory sizes) internal {
         deployFreshManagerAndRouters();
         deployMintAndApprove2Currencies();
-        _open(currency0, currency1, 0x4444);
+        dead = dead_;
+        hook = _deploy(0x4444, sizes[0], dead_);
+        (key,) = initPool(currency0, currency1, IHooks(address(hook)), 500, price);
         _person("ann");
         _person("bob");
         _person("cy");
         _person("dee");
         _person("eve");
 
-        crowd = new Crowd(hook, manager, swapRouter, key, people, LEAST);
+        crowd = new Crowd(hook, manager, swapRouter, key, people, sizes);
         currency0.transfer(address(crowd), 1e36);
         currency1.transfer(address(crowd), 1e36);
         vm.startPrank(address(crowd));
@@ -339,7 +356,7 @@ contract PlimsollVaultInvariantTest is Rig {
         }
         if (nobodys == 0) nobodys = total - held;
         assertEq(total - held, nobodys);
-        assertApproxEqAbs(nobodys, DEAD, 8);
+        assertApproxEqAbs(nobodys, dead, 8);
     }
 
     function invariant_theMarkCanAlwaysBeRead() public view {
@@ -355,5 +372,29 @@ contract PlimsollVaultInvariantTest is Rig {
         emit log_named_uint("exits", crowd.exits());
         emit log_named_uint("moves", crowd.moves());
         assertLe(crowd.rests(), crowd.closes());
+    }
+}
+
+/// @dev Two tokens of eighteen decimals at a price of one.
+/// forge-config: default.invariant.runs = 64
+/// forge-config: default.invariant.depth = 512
+/// forge-config: long.invariant.runs = 600
+/// forge-config: long.invariant.depth = 512
+contract PlimsollVaultInvariantTest is VaultInvariants {
+    function setUp() public {
+        _begin(SQRT_PRICE_1_1, DEAD, [LEAST, uint256(1e22), 1e22]);
+    }
+}
+
+/// @dev Sized like ether against a dollar token of six decimals, near 1,800 dollars: one unit
+/// of token0 is worth a billionth of a unit of token1, and one unit of liquidity costs about
+/// two thousand units of token0.
+/// forge-config: default.invariant.runs = 64
+/// forge-config: default.invariant.depth = 512
+/// forge-config: long.invariant.runs = 600
+/// forge-config: long.invariant.depth = 512
+contract PlimsollVaultInvariantDollarTest is VaultInvariants {
+    function setUp() public {
+        _begin(3353000000000000000000000, 1e6, [uint256(10_000e6), 1_000 ether, 2_000_000e6]);
     }
 }
