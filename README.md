@@ -71,8 +71,9 @@ Every rule was written in the spec and built in a Python model before it was wri
 | Half a year of the model on the pool's own volatility | `model/results/vault.md` | 8,194 events, 1,248 closes: bond never short, no close short, depositors on the line to -0.04 bps (s.e. 0.23) |
 | Arithmetic against an integer model | `test/MarginMath.t.sol`, `test/Mark.t.sol`, `test/Placement.t.sol` | equal to the unit on 1,900 generated cases |
 | The contracts on the real pool manager | `test/Plimsoll*.t.sol` | one test for each rule, none against a mock |
+| The same at the scale of ether against a dollar | `test/PlimsollDollar.t.sol` | where a unit of liquidity costs thousands of token units and rounding is no longer a unit or two |
 | Seven invariants, on two pools | `test/PlimsollVault.invariant.t.sol` | every token accounted for to the unit, pool liquidity equal to the books, the bond covering the book at every price after every call, exits and `poke()` never reverting, no exit leaving a remaining share backed by less. One pool is two 18-decimal tokens at a price of one; the other is sized like ether against a 6-decimal dollar |
-| The contracts against the model | `model/scenarios.py`, `test/PlimsollReplay.t.sol` | 58 steps of two whole-vault scenarios, eleven of them calls the vault must refuse: the contract lands within 11 parts in a million of the model at every step |
+| The contracts against the model | `model/scenarios.py`, `test/PlimsollReplay.t.sol` | 116 steps: two whole-vault scenarios, each run on both pools, 22 of the steps calls the vault must refuse. The contract lands within 11 parts in a million of the model at every step |
 | Unichain's own pool manager | `test/PlimsollFork.t.sol` | a whole epoch with native ETH and USDC, opened at the live pool's price |
 | One rule broken at a time | `script/mutate.py` | 60 mutants |
 

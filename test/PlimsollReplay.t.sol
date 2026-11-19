@@ -37,7 +37,7 @@ contract PlimsollReplayTest is Rig {
     /// against that. The model works in floating point on continuous prices; the contract in
     /// whole units on whole ticks.
     uint256 internal constant CLOSE = 20;
-    uint256 internal constant GRAIN = 200e18;
+    uint256 internal grain;
 
     uint256 internal start;
     uint256 internal worst;
@@ -49,12 +49,12 @@ contract PlimsollReplayTest is Rig {
 
     function test_contractLandsWhereTheModelDoes() public {
         Step[] memory steps = abi.decode(vm.parseBytes(vm.readFile("test/vectors/replay.hex")), (Step[]));
-        assertGt(steps.length, 50);
+        assertGt(steps.length, 100);
         uint160 runs;
         for (uint256 i; i < steps.length; ++i) {
             Step memory s = steps[i];
             if (s.kind == 0) {
-                _begin(uint160(s.price), ++runs);
+                _begin(s, ++runs);
             } else {
                 vm.warp(start + s.time);
                 if (s.price != 0 && s.price != _price()) _swapToPrice(uint160(s.price), s.price < _price());
@@ -65,9 +65,12 @@ contract PlimsollReplayTest is Rig {
         emit log_named_uint("furthest from the model, parts in a million", worst);
     }
 
-    function _begin(uint160 price, uint160 run) internal {
-        hook = _deploy(0x4444 + run, 10_000e18, 1_000e18);
-        (key,) = initPool(currency0, currency1, IHooks(address(hook)), 500, price);
+    /// @dev The row that opens a scenario carries the pool's price, the amount small figures
+    /// are measured against, and the vault's least size and dead shares.
+    function _begin(Step memory s, uint160 run) internal {
+        grain = s.a;
+        hook = _deploy(0x4444 + run, s.b, s.c);
+        (key,) = initPool(currency0, currency1, IHooks(address(hook)), 500, uint160(s.price));
         delete people;
         _person("ann");
         _person("bob");
@@ -107,23 +110,23 @@ contract PlimsollReplayTest is Rig {
     function _compare(Step memory s, uint256 i) internal {
         uint160 at = hook.mark();
         _near(at, s.mark, 1e6, _at("mark", i));
-        _near(hook.totalShares(), s.supply, GRAIN, _at("shares in all", i));
-        _near(_vaultWorth(at), s.worth, GRAIN, _at("vault worth", i));
-        _near(_lineWorth(at), s.line, GRAIN, _at("line", i));
-        _near(hook.seat().bond, s.bond, GRAIN, _at("bond", i));
+        _near(hook.totalShares(), s.supply, grain, _at("shares in all", i));
+        _near(_vaultWorth(at), s.worth, grain, _at("vault worth", i));
+        _near(_lineWorth(at), s.line, grain, _at("line", i));
+        _near(hook.seat().bond, s.bond, grain, _at("bond", i));
         int256 required = hook.requirement();
         _near(
             required > 0 ? uint256(required) : 0,
             s.requirement > 0 ? uint256(s.requirement) : 0,
-            GRAIN,
+            grain,
             _at("requirement", i)
         );
         assertEq(hook.seat().holder, s.holder == 0 ? address(0) : people[s.holder - 1], _at("seat", i));
         assertEq(hook.rested(), s.rested == 1, _at("rested", i));
         for (uint256 p; p < 5; ++p) {
-            _near(hook.sharesOf(people[p]), s.shares[p], GRAIN, _at("shares", i));
+            _near(hook.sharesOf(people[p]), s.shares[p], grain, _at("shares", i));
             (uint256 owed0, uint256 owed1) = hook.owed(people[p]);
-            _near(_worth(owed0, owed1, at), s.owed[p], GRAIN, _at("owed", i));
+            _near(_worth(owed0, owed1, at), s.owed[p], grain, _at("owed", i));
         }
         _accounted();
         _placed();

@@ -18,6 +18,10 @@ K = P.fee / (1 - P.fee)
 UNIT = 10**18
 Q96 = 1 << 96
 HOME = 78244
+# Every tick moved down by this much turns a pool of two like tokens near 2,500 into one sized
+# like ether against a dollar of six decimals: the same vault, with token1 a million million
+# times coarser.
+DOLLAR = -276320
 PEOPLE = ["ann", "bob", "cy", "mgr", "eve"]
 KINDS = dict(open=0, move=1, commit=2, cancel=3, exit=4, bid=5, raise_bid=6, requote=7, resign=8, add_bond=9,
              withdraw_bond=10, reposition=11, claim=12, poke=13, rest=14)
@@ -28,33 +32,37 @@ def mid(tick):
     return 1.0001 ** ((tick + 0.5) / 2)
 
 
-def x96(s):
-    return int(s * Q96)
-
-
 def wei(a):
     return FOREVER if a == math.inf else int(a * UNIT)
 
 
 class Run:
-    def __init__(self, tick):
+    def __init__(self, tick, shift=0):
+        self.shift = shift
         self.spot = mid(tick)
         self.v = Vault(P, 0, self.spot)
         self.rows = []
-        self._row("open", 0, self.spot, None, False)
+        self._row("open", 0, self.spot, None, False, a=self.one(200.0), b=self.one(P.least), c=self.one(1000.0))
+
+    def x96(self, s):
+        return int(s * 1.0001 ** (self.shift / 2) * Q96)
+
+    def one(self, a):
+        """An amount of token1, or a value, in the contract's units."""
+        return FOREVER if a == math.inf else int(a * 1.0001**self.shift * UNIT)
 
     def _row(self, kind, t, price, who, refused, a=0, b=0, c=0, d=0, lo=0, hi=0):
         v = self.v
         m = v.mark()
         held = v.manager is not None
         fields = [
-            KINDS[kind], t, x96(price) if price else 0, PEOPLE.index(who) if who else 0, a, b, c, d, lo, hi,
-            int(refused), x96(m), wei(v.supply), wei(v.book.value(m)), wei(v.ref.value(m)) if held else 0,
-            wei(v.bond), wei(v.requirement()) if held else 0, 1 + PEOPLE.index(v.manager) if held else 0,
-            int(v.rested),
+            KINDS[kind], t, self.x96(price) if price else 0, PEOPLE.index(who) if who else 0, a, b, c, d, lo, hi,
+            int(refused), self.x96(m), self.one(v.supply), self.one(v.book.value(m)),
+            self.one(v.ref.value(m)) if held else 0, self.one(v.bond), self.one(v.requirement()) if held else 0,
+            1 + PEOPLE.index(v.manager) if held else 0, int(v.rested),
         ]
-        fields += [wei(v.shares.get(p, 0.0)) for p in PEOPLE]
-        fields += [wei(v.owed.get(p, [0.0, 0.0])[0] * m * m + v.owed.get(p, [0.0, 0.0])[1]) for p in PEOPLE]
+        fields += [self.one(v.shares.get(p, 0.0)) for p in PEOPLE]
+        fields += [self.one(v.owed.get(p, [0.0, 0.0])[0] * m * m + v.owed.get(p, [0.0, 0.0])[1]) for p in PEOPLE]
         self.rows.append(b"".join(word(f) for f in fields))
 
     def move(self, t, tick):
@@ -82,18 +90,21 @@ class Run:
         m = self.v._smooth_at(t, self.v.read(self.spot)) if t > self.v.time else self.v.smooth
         band = (math.exp(m) / 1.004, math.exp(m) * 1.004)
         self.call(
-            "commit", t, who, x, y, last=(band,), expect=expect, a=wei(x), b=wei(y), c=x96(band[0]), d=x96(band[1])
+            "commit", t, who, x, y, last=(band,), expect=expect,
+            a=wei(x), b=self.one(y), c=self.x96(band[0]), d=self.x96(band[1]),
         )
 
     def exit(self, t, who, share, expect=True):
         shares = self.v.shares.get(who, 0.0) * share
-        self.call("exit", t, who, shares, expect=expect, a=wei(shares), b=int(share == 1.0))
+        self.call("exit", t, who, shares, expect=expect, a=self.one(shares), b=int(share == 1.0))
 
     def bid(self, t, who, quote, bond, most=math.inf, expect=True):
-        self.call("bid", t, who, quote, bond, last=(most,), expect=expect, a=wei(quote), b=wei(bond), c=wei(most))
+        self.call(
+            "bid", t, who, quote, bond, last=(most,), expect=expect, a=wei(quote), b=self.one(bond), c=self.one(most)
+        )
 
     def reposition(self, t, who, lo, hi, expect=True):
-        self.call("reposition", t, who, lo, hi, expect=expect, lo=lo, hi=hi)
+        self.call("reposition", t, who, lo, hi, expect=expect, lo=lo + self.shift, hi=hi + self.shift)
 
     def posted(self, quote, capital):
         return (rate(P, self.v.mark(), quote) + P.margin) * capital
@@ -104,10 +115,10 @@ def tokens(capital, spot):
     return amounts(ref.liq, ref.sa, ref.sb, spot)
 
 
-def lifecycle():
+def lifecycle(shift=0):
     """Four epochs: a seat won, held, defended, resigned and lost, with deposits, exits,
     moves and fees along the way, and a handful of calls the vault has to refuse."""
-    r = Run(HOME)
+    r = Run(HOME, shift)
     v = r.v
     x, y = tokens(1e6, r.spot)
 
@@ -128,8 +139,8 @@ def lifecycle():
     r.exit(t + 3 * DAY, "ann", 0.3)
     r.exit(t + 3 * DAY + 60, "ann", 1.5, expect=False)
     spare = v.bond - v.requirement()
-    r.call("withdraw_bond", t + 3 * DAY + 12 * HOUR, "mgr", 2 * spare, expect=False, a=wei(2 * spare))
-    r.call("withdraw_bond", t + 3 * DAY + 13 * HOUR, "mgr", 0.2 * spare, a=wei(0.2 * spare))
+    r.call("withdraw_bond", t + 3 * DAY + 12 * HOUR, "mgr", 2 * spare, expect=False, a=r.one(2 * spare))
+    r.call("withdraw_bond", t + 3 * DAY + 13 * HOUR, "mgr", 0.2 * spare, a=r.one(0.2 * spare))
     r.move(t + 4 * DAY, HOME + 95)
     at = (HOME + 95) // 10 * 10
     r.reposition(t + 4 * DAY + 600, "mgr", at - 150, at + 160)
@@ -150,7 +161,7 @@ def lifecycle():
     r.move(t + 3 * DAY, HOME + 10)
     r.bid(t + 3 * DAY + 12 * HOUR, "eve", 0.006, 1.4 * r.posted(0.006, 1.1 * v.stake(v.mark())))
     r.call("resign", t + 4 * DAY, "mgr")
-    r.call("add_bond", t + 4 * DAY + 60, "mgr", 500.0, a=wei(500.0))
+    r.call("add_bond", t + 4 * DAY + 60, "mgr", 500.0, a=r.one(500.0))
     r.call("poke", t + WEEK, None)
 
     t = 3 * WEEK
@@ -168,10 +179,10 @@ def lifecycle():
     return r
 
 
-def above():
+def above(shift=0):
     """A manager at a zero quote whose vault ends above its line: the excess is set aside at
     the close, claimed before the vault can rest, and the seat is kept."""
-    r = Run(HOME - 3000)
+    r = Run(HOME - 3000, shift)
     v = r.v
     home = HOME - 3000
     x, y = tokens(2e5, r.spot)
@@ -195,7 +206,7 @@ def above():
 
 
 def main():
-    runs = [lifecycle(), above()]
+    runs = [lifecycle(), above(), lifecycle(DOLLAR), above(DOLLAR)]
     body = b"".join(row for r in runs for row in r.rows)
     write("replay.hex", sum(len(r.rows) for r in runs), body)
 
