@@ -292,6 +292,36 @@ contract PlimsollVaultTest is Rig {
         _accounted();
     }
 
+    function test_sliverOfTheScarceTokenDoesNotWidenWhereTheMarkIsRead() public {
+        _seeded();
+        vm.warp(block.timestamp + 1 days);
+        _swapTo(-3000);
+        _toDeadline();
+        hook.poke();
+        // all in token0 now, resting above the price. The price comes back a few ticks into it
+        vm.warp(block.timestamp + 1 days);
+        _swapTo(-1812);
+        _toDeadline();
+        hook.poke();
+        assertTrue(hook.rested());
+
+        (int24 bottom, int24 top) = hook.frame();
+        Slot memory across = hook.position(0, false);
+        Slot memory above = hook.position(1, false);
+        assertGt(across.liquidity, 0);
+        assertLt(uint256(across.liquidity) * 100, above.liquidity);
+        assertEq(across.lower, bottom);
+
+        // the sliver across the whole range is not somewhere the price has to pay to cross
+        (bool set, int24 lower, int24 upper) = hook.span();
+        assertTrue(set);
+        assertEq(lower, above.lower);
+        assertEq(upper, top);
+        assertGt(lower, bottom + 1000);
+        _placed();
+        _accounted();
+    }
+
     // later deposits
 
     function test_laterDepositJoinsInTheVaultsProportionsAndDilutesNobody() public {
