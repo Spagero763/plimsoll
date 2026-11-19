@@ -42,8 +42,7 @@ library Placement {
         left0 = t.amount0;
         left1 = t.amount1;
 
-        uint128 across =
-            t.across ? _across(t.amount0, t.amount1, sqrtLower, sqrtUpper, t.sqrtPrice, t.anchor) : 0;
+        uint128 across = t.across ? _across(t.amount0, t.amount1, sqrtLower, sqrtUpper, t.sqrtPrice, t.anchor) : 0;
         if (across != 0) {
             (uint256 cost0, uint256 cost1) = _cost(across, sqrtLower, sqrtUpper, t.sqrtPrice);
             left0 -= cost0;

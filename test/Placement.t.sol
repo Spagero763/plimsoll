@@ -33,7 +33,16 @@ contract PlacementTest is Test {
         for (uint256 i; i < cases.length; ++i) {
             Case memory c = cases[i];
             (Placed[3] memory out, uint256 left0, uint256 left1) = Placement.place(
-                Tokens(c.amount0, c.amount1, int24(c.lower), int24(c.upper), uint160(c.sqrtPrice), uint160(c.anchor), 10, c.across)
+                Tokens(
+                    c.amount0,
+                    c.amount1,
+                    int24(c.lower),
+                    int24(c.upper),
+                    uint160(c.sqrtPrice),
+                    uint160(c.anchor),
+                    10,
+                    c.across
+                )
             );
             for (uint256 j; j < 3; ++j) {
                 assertEq(out[j].liquidity, c.slots[j].liquidity);

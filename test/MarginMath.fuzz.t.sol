@@ -31,10 +31,18 @@ contract MarginMathFuzz is Test {
     function _leg(int24 around, int24 lower, uint16 width, uint96 liquidity) internal pure returns (Leg memory) {
         int24 lo = around + int24(bound(lower, -30_000, 30_000));
         int24 hi = lo + int24(uint24(bound(width, 1, 30_000)));
-        return Leg(uint128(bound(liquidity, 1, type(uint96).max)), TickMath.getSqrtPriceAtTick(lo), TickMath.getSqrtPriceAtTick(hi));
+        return Leg(
+            uint128(bound(liquidity, 1, type(uint96).max)),
+            TickMath.getSqrtPriceAtTick(lo),
+            TickMath.getSqrtPriceAtTick(hi)
+        );
     }
 
-    function _build(Seed memory s) internal pure returns (Book memory ref, Book memory book, uint160 mark, uint256 band) {
+    function _build(Seed memory s)
+        internal
+        pure
+        returns (Book memory ref, Book memory book, uint160 mark, uint256 band)
+    {
         int24 tick = int24(bound(s.markTick, -300_000, 300_000));
         mark = TickMath.getSqrtPriceAtTick(tick) + s.markOffset % 1e6;
         ref.legs = new Leg[](2);

@@ -75,7 +75,9 @@ contract MarkTest is Test {
         assertApproxEqAbs(moved, whole, 2);
     }
 
-    function testFuzz_twoUpdatesLandWhereOneWould(int24 from, int24 to, uint32 first, uint32 second, uint32 tau) public {
+    function testFuzz_twoUpdatesLandWhereOneWould(int24 from, int24 to, uint32 first, uint32 second, uint32 tau)
+        public
+    {
         from = int24(bound(from, -300_000, 300_000));
         to = int24(bound(to, -300_000, 300_000));
         tau = uint32(bound(tau, 60, 7 days));

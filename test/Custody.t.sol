@@ -149,9 +149,13 @@ contract CustodyTest is Test, Deployers {
         holder.unlockCallback(abi.encode(new Change[](0)));
     }
 
-    function testFuzz_whatGoesInComesOutShortByDustOnly(uint64 amount0, uint64 amount1, int16 below, uint16 width, int16 push)
-        public
-    {
+    function testFuzz_whatGoesInComesOutShortByDustOnly(
+        uint64 amount0,
+        uint64 amount1,
+        int16 below,
+        uint16 width,
+        int16 push
+    ) public {
         vm.assume(amount0 > 1e9 && amount1 > 1e9);
         if (push != 0) _swap(push < 0, -int256(bound(uint256(int256(push) + 40_000), 1, 60_000) * 1e14));
         (, int24 tick,,) = manager.getSlot0(id);

@@ -68,11 +68,7 @@ library MarginMath {
     /// @notice Largest gap at any sqrt price in [lo, hi], with the book held still.
     /// @dev Between range edges the gap is a quadratic in sqrt price, so the maximum sits on a
     /// range edge, an end of the interval, or the vertex of one piece.
-    function worstGap(Book memory line, Book memory book, uint256 lo, uint256 hi)
-        internal
-        pure
-        returns (int256 worst)
-    {
+    function worstGap(Book memory line, Book memory book, uint256 lo, uint256 hi) internal pure returns (int256 worst) {
         uint256[] memory cuts = new uint256[](2 * (line.legs.length + book.legs.length) + 2);
         cuts[0] = lo;
         cuts[1] = hi;
@@ -122,7 +118,11 @@ library MarginMath {
     }
 
     /// @notice What moves from the bond to depositors at a settlement.
-    function settlement(uint256 bond, Book memory line, Book memory book, uint160 mark) internal pure returns (uint256) {
+    function settlement(uint256 bond, Book memory line, Book memory book, uint160 mark)
+        internal
+        pure
+        returns (uint256)
+    {
         int256 owed = gap(line, book, mark, false);
         if (owed <= 0) return 0;
         return uint256(owed) < bond ? uint256(owed) : bond;
