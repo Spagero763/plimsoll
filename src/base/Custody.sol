@@ -16,6 +16,19 @@ struct Change {
     bytes32 salt;
 }
 
+library Changes {
+    /// @return net0 Token0 received less token0 paid, fees included.
+    /// @return net1 The same for token1.
+    /// @return fees0 Fees in token0 collected from the positions touched.
+    /// @return fees1 The same for token1.
+    function make(IPoolManager manager, Change[] memory changes)
+        internal
+        returns (int256 net0, int256 net1, uint256 fees0, uint256 fees1)
+    {
+        return abi.decode(manager.unlock(abi.encode(changes)), (int256, int256, uint256, uint256));
+    }
+}
+
 /// @notice Changes this contract's own positions in one pool inside a single unlock, so that
 /// taking liquidity out of some ranges and putting it into others moves only the difference.
 /// @dev Nothing here swaps. Tokens are held by this contract and never left with the pool
@@ -25,16 +38,12 @@ abstract contract Custody is IUnlockCallback {
 
     function _pool() internal view virtual returns (IPoolManager, PoolKey memory);
 
-    /// @return net0 Token0 received less token0 paid, fees included.
-    /// @return net1 The same for token1.
-    /// @return fees0 Fees in token0 collected from the positions touched.
-    /// @return fees1 The same for token1.
     function _change(Change[] memory changes)
         internal
         returns (int256 net0, int256 net1, uint256 fees0, uint256 fees1)
     {
         (IPoolManager manager,) = _pool();
-        return abi.decode(manager.unlock(abi.encode(changes)), (int256, int256, uint256, uint256));
+        return Changes.make(manager, changes);
     }
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {

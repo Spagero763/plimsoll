@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.26;
 
-import {Test} from "forge-std/Test.sol";
-import {Deployers} from "v4-core/test/utils/Deployers.sol";
 import {IHooks} from "v4-core/src/interfaces/IHooks.sol";
 import {Hooks} from "v4-core/src/libraries/Hooks.sol";
 import {TickMath} from "v4-core/src/libraries/TickMath.sol";
@@ -15,17 +13,12 @@ import {ModifyLiquidityParams, SwapParams} from "v4-core/src/types/PoolOperation
 import {PoolSwapTest} from "v4-core/src/test/PoolSwapTest.sol";
 import {Plimsoll} from "../src/Plimsoll.sol";
 import {Mark} from "../src/libraries/Mark.sol";
+import {Rig} from "./utils/Rig.sol";
 
-contract PlimsollMarkTest is Test, Deployers {
+contract PlimsollMarkTest is Rig {
     using StateLibrary for IPoolManager;
     using PoolIdLibrary for PoolKey;
 
-    uint32 internal constant TAU = 900;
-    uint160 internal constant FLAGS = uint160(
-        Hooks.BEFORE_INITIALIZE_FLAG | Hooks.AFTER_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.BEFORE_DONATE_FLAG
-    );
-
-    Plimsoll internal hook;
     uint32 internal opened;
 
     function setUp() public {
@@ -35,17 +28,6 @@ contract PlimsollMarkTest is Test, Deployers {
         opened = uint32(block.timestamp);
         (key,) = initPool(currency0, currency1, IHooks(address(hook)), 500, SQRT_PRICE_1_1);
         modifyLiquidityRouter.modifyLiquidity(key, ModifyLiquidityParams(-60_000, 60_000, 1_000_000e18, 0), ZERO_BYTES);
-    }
-
-    function _deploy(uint160 prefix) internal returns (Plimsoll) {
-        address at = address(FLAGS ^ (prefix << 144));
-        deployCodeTo("Plimsoll.sol:Plimsoll", abi.encode(manager, TAU), at);
-        return Plimsoll(at);
-    }
-
-    function _tick() internal view returns (int24) {
-        (uint160 sqrtPrice,,,) = manager.getSlot0(key.toId());
-        return TickMath.getTickAtSqrtPrice(sqrtPrice);
     }
 
     function test_sameBoundaryPriceReadsTheSameWhicheverWayItWasReached() public {
@@ -58,21 +40,6 @@ contract PlimsollMarkTest is Test, Deployers {
 
         vm.warp(block.timestamp + 600);
         assertEq(hook.smoothedTick(), Mark.HALF);
-    }
-
-    function _swapTo(int24 tick) internal {
-        uint160 target = TickMath.getSqrtPriceAtTick(tick);
-        (uint160 current,,,) = manager.getSlot0(key.toId());
-        _swapToPrice(target, target < current);
-    }
-
-    function _swapToPrice(uint160 target, bool zeroForOne) internal {
-        swapRouter.swap(
-            key,
-            SwapParams(zeroForOne, -int256(1e30), target),
-            PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false}),
-            ZERO_BYTES
-        );
     }
 
     function _touch() internal {

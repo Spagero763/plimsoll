@@ -14,7 +14,7 @@ The vault never swaps. Every move is tokens taken out of positions and put back 
 
 The reference range is the aligned range `[mark / (1 + w), mark * (1 + w)]`: the half-width as a whole number of ticks either side of the mark's own tick, 1,823 for 20%, widened to the tick spacing. Tokens are at rest when they sit in it with no swap: as much liquidity across the whole range as both tokens allow, and whatever is left over single-sided, from the edge of the price's tick interval to the end of the range on its own side.
 
-`rest()` puts the vault at rest in the new reference range. Anyone can call it, once an epoch, after the close and outside the lock. It runs only while the pool price, as the mark reads it, is within `guard` ticks of the mark, and only if the bond covers the result.
+`rest()` puts the vault at rest in the new reference range. Anyone can call it, once an epoch, after the close and outside the lock. It runs only while the pool price, as the mark reads it, is within `guard` ticks of the mark, and only if the bond covers the result. The pool price is taken at the middle of its tick, the way the mark takes it.
 
 The vault lands where its line was struck and not where the pool price happens to sit. The position across the whole range is the smaller of what the tokens allow at the pool price and at the mark, and each leftover keeps to its own side of both. Past the vault's own liquidity the pool price moves for nothing, and a vault placed around a price somebody parked there would be sold back to them. So if the pool price itself is further from the mark than the guard, which it can only be out there, nothing is placed across the range at all: each token rests on its own side of the mark until the next rest.
 
@@ -111,7 +111,7 @@ With the seat empty no line applies, exits take their full slice, and all fees b
 
 ## Deposits and exits
 
-Shares are a pro rata claim on every position, fee and idle balance. The first deposit leaves 1,000 shares with nobody, so value paid into the vault cannot make one share swallow a later deposit.
+Shares are a pro rata claim on every position, fee and idle balance. A share is one unit of token1 of value at the first close. The first deposits leave `dead` shares with nobody, so value paid into the vault cannot make one share swallow a later deposit, and deposits too small to leave them go back. `dead` is set per vault, large enough that what those shares hold is more than a few units of either token: a vault whose last holder has left can then still be joined in the proportions it was left in. A vault that holds nothing at all takes balanced proportions.
 
 Deposits are committed outside the lock with the range of marks the owner will join at, can be cancelled outside the lock, and join at the next close. The range has to hold the mark when the deposit is committed and be no wider than `band`. A deposit joins in the vault's proportions at the mark, so it gives the holders nothing to lose, and the band is what keeps the depositor from paying for a mark that has moved. The queue is bounded, and when it is full a larger deposit takes the place of the smallest.
 
@@ -139,4 +139,4 @@ The quote is set by whoever bids. With nobody bidding against it, a seat at a qu
 
 ## Parameters
 
-Fee tier 0.05%, tick spacing 10. Reference half-width 20%. Epoch 7 days. `tau` 900 seconds. Lock 3,600 seconds. Guard 10 ticks. Floor 10%. `both` 5%. Band 1% in sqrt price. Margin 1 bp of capital. Bid step 1 bp. Spare on a bid and on deposits 10%. Queue 32. `least` is set per vault.
+Fee tier 0.05%, tick spacing 10. Reference half-width 20%. Epoch 7 days. `tau` 900 seconds. Lock 3,600 seconds. Guard 10 ticks. Floor 10%. `both` 5%. Band 1% in sqrt price. Margin 1 bp of capital. Bid step 1 bp. Spare on a bid and on deposits 10%. Queue 32. `least` and `dead` are set per vault, in token1. The epoch, the lock and `tau` are fixed when a vault is deployed. The figures here are the ones every result in this repository was run with.
