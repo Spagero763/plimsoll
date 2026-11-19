@@ -19,9 +19,11 @@ struct Book {
     uint256 held1;
 }
 
-/// @notice Values a book and a reference range at a sqrt price, and bounds how far apart they can drift.
-/// @dev `up` rounds toward a larger result. Margin checks round the gap up, payments round it down.
-/// Positions are valued from liquidity and range, never from the token amounts they hold at spot.
+/// @notice Values two books at a sqrt price and bounds how far one can stand above the other.
+/// @dev The first book is what is owed or allowed: the line, or the ceiling a move is held under.
+/// The second is what the vault holds. `up` rounds toward a larger result. Margin checks round
+/// the gap up, payments round it down. Positions are valued from liquidity and range, never
+/// from the token amounts they hold at spot.
 library MarginMath {
     uint256 internal constant Q96 = FixedPoint96.Q96;
 
@@ -50,58 +52,65 @@ library MarginMath {
         }
     }
 
-    /// @notice Reference value minus book value. Positive when the book is behind.
-    function gap(Leg memory ref, Book memory book, uint160 sqrtPrice, bool up) internal pure returns (int256) {
-        return int256(value(ref, sqrtPrice, up)) - int256(value(book, sqrtPrice, !up));
+    /// @notice Value of the line minus value of the book. Positive when the book is behind.
+    function gap(Book memory line, Book memory book, uint160 sqrtPrice, bool up) internal pure returns (int256) {
+        return int256(value(line, sqrtPrice, up)) - int256(value(book, sqrtPrice, !up));
     }
 
     /// @notice Largest gap at any price a pool can have, with the book held still.
     /// @dev Finite: far above every range both sides are all token1 and the gap is flat, far
     /// below both are all token0 and it shrinks with the price. A bond that covers this covers
     /// the book on every price path.
-    function requirement(Leg memory ref, Book memory book) internal pure returns (int256) {
-        return worstGap(ref, book, TickMath.MIN_SQRT_PRICE, TickMath.MAX_SQRT_PRICE - 1);
+    function requirement(Book memory line, Book memory book) internal pure returns (int256) {
+        return worstGap(line, book, TickMath.MIN_SQRT_PRICE, TickMath.MAX_SQRT_PRICE - 1);
     }
 
     /// @notice Largest gap at any sqrt price in [lo, hi], with the book held still.
     /// @dev Between range edges the gap is a quadratic in sqrt price, so the maximum sits on a
     /// range edge, an end of the interval, or the vertex of one piece.
-    function worstGap(Leg memory ref, Book memory book, uint256 lo, uint256 hi)
+    function worstGap(Book memory line, Book memory book, uint256 lo, uint256 hi)
         internal
         pure
         returns (int256 worst)
     {
-        uint256 n = book.legs.length;
-        uint256[] memory cuts = new uint256[](2 * n + 4);
+        uint256[] memory cuts = new uint256[](2 * (line.legs.length + book.legs.length) + 2);
         cuts[0] = lo;
         cuts[1] = hi;
-        uint256 count = _cut(cuts, 2, ref, lo, hi);
-        for (uint256 i; i < n; ++i) {
+        uint256 count = 2;
+        for (uint256 i; i < line.legs.length; ++i) {
+            count = _cut(cuts, count, line.legs[i], lo, hi);
+        }
+        for (uint256 i; i < book.legs.length; ++i) {
             count = _cut(cuts, count, book.legs[i], lo, hi);
         }
         _sort(cuts, count);
 
         worst = type(int256).min;
         for (uint256 i; i < count; ++i) {
-            int256 g = gap(ref, book, uint160(cuts[i]), true);
+            int256 g = gap(line, book, uint160(cuts[i]), true);
             if (g > worst) worst = g;
         }
 
         for (uint256 i; i + 1 < count; ++i) {
-            uint256 vertex = _vertex(ref, book, cuts[i], cuts[i + 1]);
+            uint256 vertex = _vertex(line, book, cuts[i], cuts[i + 1]);
             if (vertex != 0) {
-                int256 g = gap(ref, book, uint160(vertex), true);
+                int256 g = gap(line, book, uint160(vertex), true);
                 if (g > worst) worst = g;
             }
         }
     }
 
     /// @dev Where the gap peaks strictly inside (p, q), or zero if it does not.
-    function _vertex(Leg memory ref, Book memory book, uint256 p, uint256 q) private pure returns (uint256) {
+    function _vertex(Book memory line, Book memory book, uint256 p, uint256 q) private pure returns (uint256) {
         if (q <= p) return 0;
         uint256 mid = (p + q) / 2;
-        (int256 a, int256 active) = _curve(ref, mid);
-        a -= int256(book.held0);
+        int256 a = int256(line.held0) - int256(book.held0);
+        int256 active;
+        for (uint256 j; j < line.legs.length; ++j) {
+            (int256 legA, int256 legActive) = _curve(line.legs[j], mid);
+            a += legA;
+            active += legActive;
+        }
         for (uint256 j; j < book.legs.length; ++j) {
             (int256 legA, int256 legActive) = _curve(book.legs[j], mid);
             a -= legA;
@@ -113,8 +122,8 @@ library MarginMath {
     }
 
     /// @notice What moves from the bond to depositors at a settlement.
-    function settlement(uint256 bond, Leg memory ref, Book memory book, uint160 mark) internal pure returns (uint256) {
-        int256 owed = gap(ref, book, mark, false);
+    function settlement(uint256 bond, Book memory line, Book memory book, uint160 mark) internal pure returns (uint256) {
+        int256 owed = gap(line, book, mark, false);
         if (owed <= 0) return 0;
         return uint256(owed) < bond ? uint256(owed) : bond;
     }

@@ -5,7 +5,7 @@ import os
 import random
 
 import fixed
-from cases import CAPITAL, integer_case
+from cases import CAPITAL, integer_case, line_extras
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "test", "vectors", "margin.hex")
 COUNT = 1000
@@ -54,9 +54,10 @@ def main():
         u = math.exp(rng.uniform(0.002, 0.2))
         lo, hi = int(mark / u), int(mark * u)
         bond = rng.randrange(0, CAPITAL // 5)
-        iref = (ref[0], ref[3], ref[4])
+        wall, line_held = line_extras(rng, mark, ref[0])
+        iref = fixed.Book([(ref[0], ref[3], ref[4]), wall], *line_held)
         book = fixed.Book([(liq, sa, sb) for liq, _, _, sa, sb in legs], held0, held1)
-        fields = [mark, lo, hi, *iref]
+        fields = [mark, lo, hi, ref[0], ref[3], ref[4], *wall, *line_held]
         for leg in book.legs:
             fields += leg
         fields += [
