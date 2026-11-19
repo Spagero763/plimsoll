@@ -276,17 +276,22 @@ contract PlimsollSeatTest is Rig {
         hook.exit(hook.sharesOf(ann), 0, 0);
         vm.stopPrank();
         vm.startPrank(bob);
-        hook.exit(hook.sharesOf(bob), 0, 0);
+        hook.exit(hook.sharesOf(bob) * 98 / 100, 0, 0);
         vm.stopPrank();
-        // almost nothing left to cover, so almost all of the bond can go
+        // a balanced vault a sixth the least size is left. The bond is taken down to what
+        // would carry it, which is less than what carries the least vault
+        uint256 worth = _vaultWorth(hook.mark());
+        assertLt(worth, LEAST / 4);
+        uint256 kept = 2 * _posts(QUOTE, worth * (1e18 + QUOTE) / 1e18);
+        assertLt(kept, _posts(QUOTE, LEAST) / 2);
         vm.startPrank(mgr);
-        hook.withdrawBond(hook.seat().bond - uint256(hook.requirement()) - 1e12);
+        hook.withdrawBond(hook.seat().bond - kept);
         vm.stopPrank();
-        assertLt(hook.seat().bond, _posts(QUOTE, LEAST) / 2);
 
         _toDeadline();
         hook.poke();
         assertEq(hook.seat().holder, address(0));
+        assertEq(hook.line(0).liquidity, 0);
         _accounted();
     }
 
