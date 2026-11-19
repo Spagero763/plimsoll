@@ -14,10 +14,19 @@ int24 constant GUARD = 10;
 /// @dev Share of every resting position, in percent, that no manager can move.
 uint256 constant FLOOR = 10;
 /// @dev Share of a balanced vault's liquidity, in percent, a position needs for the mark to be
-/// read across it.
+/// read across it, and a vault needs across the range to have a line at all.
 uint256 constant BOTH = 5;
 uint256 constant QUEUE = 32;
 uint256 constant WAD = 1e18;
+/// @dev Posted on top of the most any book could fall short, per unit of capital.
+uint256 constant MARGIN = 1e14;
+/// @dev How much higher a quote has to be to displace another.
+uint256 constant STEP = 1e14;
+/// @dev Room a bid has to leave over the vault as it stands, and deposits over the bond, in percent.
+uint256 constant SPARE = 10;
+uint64 constant MAX_QUOTE = 1e18;
+/// @dev Units of liquidity and of each token a moved book may stand over the ceiling by rounding.
+uint256 constant SLACK = 64;
 
 bytes32 constant FIXED = bytes32(uint256(1));
 bytes32 constant MANAGED = bytes32(0);
@@ -35,6 +44,24 @@ struct Commit {
     uint128 amount1;
     uint160 lo;
     uint160 hi;
+}
+
+/// @dev `quote` is the yield owed over the vault at rest for one epoch, in WAD. `standing` is
+/// the quote the holder will carry into the next epoch unless it has resigned.
+struct Seat {
+    address holder;
+    uint64 quote;
+    bool resigned;
+    uint64 standing;
+    uint256 bond;
+    uint256 most;
+}
+
+struct Bid {
+    address who;
+    uint64 quote;
+    uint256 bond;
+    uint256 most;
 }
 
 struct Vault {
@@ -55,7 +82,7 @@ struct Vault {
     uint32 lock;
     int24 frameLower;
     int24 frameUpper;
-    IPoolManager manager;
+    IPoolManager pool;
     Currency currency0;
     Currency currency1;
     PoolId id;
@@ -71,4 +98,21 @@ struct Vault {
     mapping(address => uint256) owed0;
     mapping(address => uint256) owed1;
     Commit[] queue;
+    // the seat, and what its holder is held to
+    Seat seat;
+    Bid rival;
+    Slot[3] line;
+    // the book as it came to rest, and the fees the vault has earned since
+    Slot[3] base;
+    uint256 baseIdle0;
+    uint256 baseIdle1;
+    uint256 earned0;
+    uint256 earned1;
+    // what closes have set aside for managers: liquidity left inside the positions above, and tokens
+    uint128[3] floorAside;
+    uint128[3] legsAside;
+    uint256 aside0;
+    uint256 aside1;
+    address[] cutOwners;
+    mapping(address => uint256) cutOf;
 }

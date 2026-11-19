@@ -1,27 +1,24 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.26;
 
-import {IERC20Minimal} from "v4-core/src/interfaces/external/IERC20Minimal.sol";
 import {FullMath} from "v4-core/src/libraries/FullMath.sol";
-import {Currency} from "v4-core/src/types/Currency.sol";
 import {IPlimsoll} from "../interfaces/IPlimsoll.sol";
-import {Change, Changes} from "../base/Custody.sol";
-import {Ledger} from "./Ledger.sol";
-import {Mark} from "./Mark.sol";
-import {MarginMath} from "./MarginMath.sol";
-import {Vault, Slot, Commit, QUEUE, FIXED, MANAGED} from "../types/Vault.sol";
+import {Change} from "../base/Custody.sol";
+import {Ledger, Fees} from "./Ledger.sol";
+import {MarginMath, Book} from "./MarginMath.sol";
+import {Vault, Slot, Commit, QUEUE, WAD, FIXED, MANAGED} from "../types/Vault.sol";
 
 /// @notice The way in and the way out. Deposits wait for the next close. Exits are always open.
 library Deposits {
     function commit(Vault storage v, uint128 amount0, uint128 amount1, uint160 lo, uint160 hi) external {
         if (Ledger.locked(v)) revert IPlimsoll.Locked();
-        uint160 at = Mark.sqrtPrice(v.smoothed);
+        uint160 at = Ledger.mark(v);
         if (at < lo || at > hi || uint256(hi) * 100 > uint256(lo) * 101 || (amount0 == 0 && amount1 == 0)) {
             revert IPlimsoll.BandRefused();
         }
         if (msg.value != (v.currency0.isAddressZero() ? amount0 : 0)) revert IPlimsoll.WrongValue();
-        _pull(v.currency0, amount0);
-        _pull(v.currency1, amount1);
+        Ledger.pull(v.currency0, amount0);
+        Ledger.pull(v.currency1, amount1);
         emit IPlimsoll.Committed(msg.sender, amount0, amount1);
 
         uint256 n = v.queue.length;
@@ -70,20 +67,19 @@ library Deposits {
         v.currency1.transfer(msg.sender, amount1);
     }
 
+    /// @dev An exit of a fraction f of the shares takes f * k of every position, the floor
+    /// included, and of every fee and idle balance. The line is scaled by 1 - f.
     function exit(Vault storage v, uint256 shares, uint256 min0, uint256 min1)
         external
         returns (uint256 out0, uint256 out1)
     {
         if (shares == 0 || shares > v.sharesOf[msg.sender]) revert IPlimsoll.NotEnoughShares();
         uint256 supply = v.totalShares;
-        (int256 net0, int256 net1, uint256 fees0, uint256 fees1) = _take(v, shares, supply);
-        uint256 share0 = FullMath.mulDiv(v.idle0 + fees0, shares, supply);
-        uint256 share1 = FullMath.mulDiv(v.idle1 + fees1, shares, supply);
-        out0 = uint256(net0) - fees0 + share0;
-        out1 = uint256(net1) - fees1 + share1;
+        (out0, out1) = _take(v, shares * _scale(v), supply * WAD);
         if (out0 < min0 || out1 < min1) revert IPlimsoll.BelowMinimum();
-        v.idle0 = v.idle0 + fees0 - share0;
-        v.idle1 = v.idle1 + fees1 - share1;
+        for (uint256 i; i < 3; ++i) {
+            v.line[i].liquidity = uint128(FullMath.mulDiv(v.line[i].liquidity, supply - shares, supply));
+        }
         v.sharesOf[msg.sender] -= shares;
         v.totalShares = supply - shares;
         emit IPlimsoll.Exited(msg.sender, shares, out0, out1);
@@ -91,33 +87,66 @@ library Deposits {
         v.currency1.transfer(msg.sender, out1);
     }
 
-    /// @dev Takes a slice of every position out of the pool. Touching a position collects all
-    /// the fees it is owed, so those come back whole and are shared out by the caller.
-    function _take(Vault storage v, uint256 shares, uint256 supply) private returns (int256, int256, uint256, uint256) {
+    /// @dev Where the vault is above the line the excess is the manager's and stays. Read at
+    /// the mark and at the price the block opened on, never at a price set inside the
+    /// transaction.
+    function _scale(Vault storage v) private view returns (uint256 k) {
+        k = WAD;
+        if (v.seat.holder == address(0)) return k;
+        Book memory held = Ledger.book(v);
+        Book memory owed = Ledger.line(v);
+        uint160[2] memory prices = [Ledger.mark(v), v.openPrice];
+        for (uint256 i; i < 2; ++i) {
+            uint256 worth = MarginMath.value(held, prices[i], true);
+            if (worth == 0) continue;
+            uint256 ratio = FullMath.mulDiv(MarginMath.value(owed, prices[i], false), WAD, worth);
+            if (ratio < k) k = ratio;
+        }
+    }
+
+    /// @dev Takes num / den of every position out of the pool, and of the fees and idle
+    /// balances. Touching a position collects all the fees it is owed, so those come back
+    /// whole and the leaver's part is shared out of them here.
+    function _take(Vault storage v, uint256 num, uint256 den) private returns (uint256 out0, uint256 out1) {
         Change[] memory changes = new Change[](6);
+        Fees memory f;
         uint256 count;
         for (uint256 i; i < 3; ++i) {
-            count = _shrink(changes, count, v.floor[i], FIXED, shares, supply);
-            count = _shrink(changes, count, v.legs[i], MANAGED, shares, supply);
+            count = _shrink(v, changes, count, v.floor[i], v.floorAside[i], FIXED, f, num, den);
+            count = _shrink(v, changes, count, v.legs[i], v.legsAside[i], MANAGED, f, num, den);
+            v.base[i].liquidity -= uint128(FullMath.mulDiv(v.base[i].liquidity, num, den));
         }
-        if (count == 0) return (0, 0, 0, 0);
         assembly ("memory-safe") {
             mstore(changes, count)
         }
-        return Changes.make(v.manager, changes);
+        uint256 had0 = v.idle0;
+        uint256 had1 = v.idle1;
+        (int256 net0, int256 net1) = Ledger.change(v, changes, f);
+        out0 = uint256(net0) - f.mine0 - f.theirs0 + FullMath.mulDiv(had0 + f.mine0, num, den);
+        out1 = uint256(net1) - f.mine1 - f.theirs1 + FullMath.mulDiv(had1 + f.mine1, num, den);
+        v.idle0 -= out0;
+        v.idle1 -= out1;
+        v.earned0 -= FullMath.mulDiv(v.earned0, num, den);
+        v.earned1 -= FullMath.mulDiv(v.earned1, num, den);
+        v.baseIdle0 -= FullMath.mulDiv(v.baseIdle0, num, den);
+        v.baseIdle1 -= FullMath.mulDiv(v.baseIdle1, num, den);
     }
 
     function _shrink(
+        Vault storage v,
         Change[] memory changes,
         uint256 count,
         Slot storage slot,
+        uint128 aside,
         bytes32 salt,
-        uint256 shares,
-        uint256 supply
+        Fees memory f,
+        uint256 num,
+        uint256 den
     ) private returns (uint256) {
         uint128 liquidity = slot.liquidity;
         if (liquidity == 0) return count;
-        uint128 out = uint128(FullMath.mulDiv(liquidity, shares, supply));
+        Ledger.owed(v, slot, aside, salt, f);
+        uint128 out = uint128(FullMath.mulDiv(liquidity, num, den));
         slot.liquidity = liquidity - out;
         changes[count] = Change(slot.lower, slot.upper, -int128(out), salt);
         return count + 1;
@@ -134,12 +163,5 @@ library Deposits {
             uint256 w = _worth(v.queue[i], at);
             if (w < low) (low, least) = (w, i);
         }
-    }
-
-    function _pull(Currency currency, uint256 amount) private {
-        if (amount == 0 || currency.isAddressZero()) return;
-        (bool ok, bytes memory data) = Currency.unwrap(currency)
-            .call(abi.encodeCall(IERC20Minimal.transferFrom, (msg.sender, address(this), amount)));
-        if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) revert IPlimsoll.TransferFailed();
     }
 }

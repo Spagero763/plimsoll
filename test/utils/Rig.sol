@@ -16,6 +16,7 @@ import {Currency} from "v4-core/src/types/Currency.sol";
 import {SwapParams} from "v4-core/src/types/PoolOperation.sol";
 import {PoolSwapTest} from "v4-core/src/test/PoolSwapTest.sol";
 import {Plimsoll} from "../../src/Plimsoll.sol";
+import {SqrtPriceMath} from "v4-core/src/libraries/SqrtPriceMath.sol";
 import {Slot, Commit, FIXED, MANAGED} from "../../src/types/Vault.sol";
 
 abstract contract Rig is Test, Deployers {
@@ -104,9 +105,57 @@ abstract contract Rig is Test, Deployers {
         return FullMath.mulDiv(FullMath.mulDiv(amount0, at, Q96), at, Q96) + amount1;
     }
 
-    /// @dev Every token the hook holds is idle, queued or owed to somebody.
+    /// @dev What a seat posts per unit of capital at the mark as it stands, in WAD.
+    function _rate(uint64 quote) internal view returns (uint256) {
+        int24 tick = int24(hook.smoothedTick() >> 32);
+        int24 aligned = tick >= 0 ? tick / 10 * 10 : -((-tick + 9) / 10 * 10);
+        int24 reach = tick + 1823;
+        int24 top = reach >= 0 ? (reach + 9) / 10 * 10 : -(-reach / 10 * 10);
+        uint256 m = hook.mark();
+        uint256 ends = FullMath.mulDivRoundingUp(
+            FullMath.mulDivRoundingUp(1e18 + quote, TickMath.getSqrtPriceAtTick(aligned + 10), m),
+            TickMath.getSqrtPriceAtTick(top),
+            m
+        );
+        return ends - 1e18;
+    }
+
+    /// @dev The bond a quote has to carry for this much capital: the rate and a basis point.
+    function _posts(uint64 quote, uint256 capital) internal view returns (uint256) {
+        return FullMath.mulDivRoundingUp(_rate(quote) + 1e14, capital, 1e18);
+    }
+
+    function _legWorth(Slot memory slot, uint160 at) internal pure returns (uint256) {
+        if (slot.liquidity == 0) return 0;
+        uint160 a = TickMath.getSqrtPriceAtTick(slot.lower);
+        uint160 b = TickMath.getSqrtPriceAtTick(slot.upper);
+        if (at <= a) return _worth(SqrtPriceMath.getAmount0Delta(a, b, slot.liquidity, false), 0, at);
+        if (at >= b) return SqrtPriceMath.getAmount1Delta(a, b, slot.liquidity, false);
+        return _worth(
+            SqrtPriceMath.getAmount0Delta(at, b, slot.liquidity, false),
+            SqrtPriceMath.getAmount1Delta(a, at, slot.liquidity, false),
+            at
+        );
+    }
+
+    function _lineWorth(uint160 at) internal view returns (uint256 total) {
+        for (uint256 i; i < 3; ++i) {
+            total += _legWorth(hook.line(i), at);
+        }
+    }
+
+    function _vaultWorth(uint160 at) internal view returns (uint256) {
+        (uint256 held0, uint256 held1) = hook.tokensAt(at);
+        return _worth(held0, held1, at);
+    }
+
+    /// @dev Every token the hook holds is idle, queued, owed to somebody, posted as a bond or
+    /// set aside for a manager.
     function _accounted() internal view {
         (uint256 sum0, uint256 sum1) = hook.idle();
+        (uint256 aside0, uint256 aside1,) = hook.aside(0, true);
+        sum0 += aside0;
+        sum1 += aside1 + hook.seat().bond + hook.rival().bond;
         Commit[] memory queue = hook.queue();
         for (uint256 i; i < queue.length; ++i) {
             sum0 += queue[i].amount0;
@@ -121,18 +170,20 @@ abstract contract Rig is Test, Deployers {
         assertEq(key.currency1.balanceOf(address(hook)), sum1, "token1 not accounted for");
     }
 
-    /// @dev The pool holds exactly the liquidity the hook has on its books.
+    /// @dev The pool holds exactly the liquidity the hook has on its books: what the vault
+    /// holds and whatever was set aside inside the same positions.
     function _placed() internal view returns (uint256 total) {
         for (uint256 i; i < 3; ++i) {
-            total += _matches(hook.position(i, true), FIXED) + _matches(hook.position(i, false), MANAGED);
+            total += _matches(hook.position(i, true), i, true) + _matches(hook.position(i, false), i, false);
         }
     }
 
-    function _matches(Slot memory slot, bytes32 salt) private view returns (uint128 liquidity) {
+    function _matches(Slot memory slot, uint256 i, bool floor) private view returns (uint128 liquidity) {
         liquidity = manager.getPositionLiquidity(
-            key.toId(), keccak256(abi.encodePacked(address(hook), slot.lower, slot.upper, salt))
+            key.toId(), keccak256(abi.encodePacked(address(hook), slot.lower, slot.upper, floor ? FIXED : MANAGED))
         );
-        if (slot.lower != slot.upper) assertEq(liquidity, slot.liquidity, "books and pool disagree");
+        (,, uint128 aside) = hook.aside(i, floor);
+        if (slot.lower != slot.upper) assertEq(liquidity, slot.liquidity + aside, "books and pool disagree");
     }
 
     function _shares() internal view returns (uint256 total) {

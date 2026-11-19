@@ -17,7 +17,8 @@ import {Ledger} from "./libraries/Ledger.sol";
 import {Close} from "./libraries/Close.sol";
 import {Deposits} from "./libraries/Deposits.sol";
 import {Resting} from "./libraries/Resting.sol";
-import {Vault, Slot, Commit, FEE, TICK_SPACING} from "./types/Vault.sol";
+import {Seating} from "./libraries/Seating.sol";
+import {Vault, Slot, Commit, Seat, Bid, FEE, TICK_SPACING} from "./types/Vault.sol";
 
 /// @notice A vault that is the hook of its own pool. Depositors pool two tokens, the vault
 /// rests them across a wide range around a smoothed price, and nothing it does is a swap.
@@ -57,7 +58,7 @@ contract Plimsoll is HookBase, Custody, IPlimsoll {
         HookBase(poolManager_)
     {
         if (tau == 0 || lock == 0 || epoch <= 4 * uint256(lock) || dead == 0 || least < dead) revert BadTerms();
-        v.manager = poolManager_;
+        v.pool = poolManager_;
         v.tau = tau;
         v.epoch = epoch;
         v.lock = lock;
@@ -201,7 +202,75 @@ contract Plimsoll is HookBase, Custody, IPlimsoll {
         Resting.rest(v);
     }
 
+    // the seat
+
+    /// @notice Bids for the seat at the next close: a yield over the vault at rest for one
+    /// epoch, in WAD, a bond in token1, and the most capital the bid will take in deposits.
+    function bid(uint64 quote, uint256 bond, uint256 most) external guarded entered {
+        Seating.bid(v, quote, bond, most);
+    }
+
+    function raiseBid(uint256 amount) external guarded entered {
+        Seating.raiseBid(v, amount);
+    }
+
+    /// @notice The quote the holder will carry into the next epoch. It can only be raised.
+    function requote(uint64 quote) external guarded entered {
+        Seating.requote(v, quote);
+    }
+
+    /// @notice Gives the seat up at the next close.
+    function resign() external guarded entered {
+        Seating.resign(v);
+    }
+
+    function addBond(uint256 amount) external guarded entered {
+        Seating.addBond(v, amount);
+    }
+
+    /// @notice Down to what the book requires, once the vault has rested in this epoch.
+    function withdrawBond(uint256 amount) external guarded entered {
+        Seating.withdrawBond(v, amount);
+    }
+
+    /// @notice Moves everything above the floor into one range inside the reference range and
+    /// around the price. Refused unless the pool price is between the two bounds, nothing is
+    /// left idle, the vault is worth no more at any price than it was at rest plus fees, and
+    /// the bond covers the result.
+    function reposition(int24 lower, int24 upper, uint160 minPrice, uint160 maxPrice) external guarded entered {
+        Seating.reposition(v, lower, upper, minPrice, maxPrice);
+    }
+
+    /// @notice Pays out, in kind, whatever closes have set aside for managers.
+    function claim() external guarded entered {
+        Seating.claim(v);
+    }
+
     // reading
+
+    function seat() external view returns (Seat memory) {
+        return v.seat;
+    }
+
+    function rival() external view returns (Bid memory) {
+        return v.rival;
+    }
+
+    /// @notice What depositors are owed for the epoch, as positions that earn nothing.
+    function line(uint256 i) external view returns (Slot memory) {
+        return v.line[i];
+    }
+
+    /// @notice The most the line can stand above the book at any price. The bond covers it.
+    function requirement() external view returns (int256) {
+        return Seating.requirement(v);
+    }
+
+    /// @notice Tokens set aside for managers and not yet paid out, and the liquidity set aside
+    /// inside one of the vault positions.
+    function aside(uint256 i, bool floor) external view returns (uint256, uint256, uint128) {
+        return (v.aside0, v.aside1, floor ? v.floorAside[i] : v.legsAside[i]);
+    }
 
     function poolKey() external view returns (PoolKey memory) {
         return Ledger.key(v);

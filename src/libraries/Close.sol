@@ -7,15 +7,15 @@ import {SqrtPriceMath} from "v4-core/src/libraries/SqrtPriceMath.sol";
 import {IPlimsoll} from "../interfaces/IPlimsoll.sol";
 import {Ledger} from "./Ledger.sol";
 import {Mark} from "./Mark.sol";
-import {MarginMath} from "./MarginMath.sol";
-import {Vault, Commit, TICK_SPACING, REACH, WAD} from "../types/Vault.sol";
+import {MarginMath, Book} from "./MarginMath.sol";
+import {Placement, Placed, Tokens} from "./Placement.sol";
+import {Vault, Slot, Commit, Seat, Bid, TICK_SPACING, BOTH, WAD, MARGIN, STEP, SPARE} from "../types/Vault.sol";
 
 /// @notice The end of an epoch. Accounting only, at the mark as it stood at the deadline:
-/// nothing here touches the pool.
+/// nothing here touches the pool. In order: the bond pays what the vault is short of its line
+/// or the excess is set aside for the manager, the seat is decided, deposits join, and the
+/// next line is struck from the tokens the vault then holds.
 library Close {
-    int24 internal constant LOWEST = -887270;
-    int24 internal constant HIGHEST = 887270;
-
     struct Terms {
         uint256 held0;
         uint256 held1;
@@ -27,11 +27,11 @@ library Close {
     function run(Vault storage v) external {
         uint160 at = Mark.sqrtPrice(v.snap);
         int24 tick = int24(v.snap >> 32);
-        int24 lower = _floor(tick - REACH);
-        int24 upper = -_floor(-(tick + REACH));
-        v.frameLower = lower < LOWEST ? LOWEST : lower;
-        v.frameUpper = upper > HIGHEST ? HIGHEST : upper;
-        _join(v, at);
+        uint256 worth = _settle(v, at);
+        (v.frameLower, v.frameUpper) = Ledger.frame(tick);
+        _seat(v, at, tick, worth);
+        _join(v, at, _room(v, at, tick, worth));
+        _strike(v, at);
 
         uint32 deadline = v.deadline;
         emit IPlimsoll.Closed(deadline, at, v.frameLower, v.frameUpper);
@@ -44,10 +44,112 @@ library Close {
         return Ledger.tokensAt(v, at);
     }
 
+    // settlement
+
+    /// @return worth What the vault is worth at the mark once settled, in token1.
+    function _settle(Vault storage v, uint160 at) private returns (uint256 worth) {
+        Book memory held = Ledger.book(v);
+        worth = MarginMath.value(held, at, false);
+        address holder = v.seat.holder;
+        if (holder == address(0)) return worth;
+
+        Book memory owed = Ledger.line(v);
+        uint256 paid = MarginMath.settlement(v.seat.bond, owed, held, at);
+        if (paid != 0) {
+            v.seat.bond -= paid;
+            v.idle1 += paid;
+            emit IPlimsoll.Settled(holder, paid, 0);
+            return worth + paid;
+        }
+        uint256 line = MarginMath.value(owed, at, true);
+        if (line == 0 || worth <= line) return worth;
+        _cut(v, at, holder, worth - line, worth);
+        emit IPlimsoll.Settled(holder, 0, worth - line);
+        return line;
+    }
+
+    /// @dev Sets the same share of every position and idle balance aside. It stays where it
+    /// is, earning its own fees, until the vault next rests or somebody claims it.
+    function _cut(Vault storage v, uint160 at, address holder, uint256 kept, uint256 worth) private {
+        uint256 before = MarginMath.value(Ledger.asideBook(v), at, false);
+        uint256 share = FullMath.mulDiv(kept, WAD, worth);
+        for (uint256 i; i < 3; ++i) {
+            uint128 part = uint128(uint256(v.floor[i].liquidity) * share / WAD);
+            v.floor[i].liquidity -= part;
+            v.floorAside[i] += part;
+            part = uint128(uint256(v.legs[i].liquidity) * share / WAD);
+            v.legs[i].liquidity -= part;
+            v.legsAside[i] += part;
+        }
+        uint256 part0 = FullMath.mulDiv(v.idle0, share, WAD);
+        uint256 part1 = FullMath.mulDiv(v.idle1, share, WAD);
+        v.idle0 -= part0;
+        v.idle1 -= part1;
+        v.aside0 += part0;
+        v.aside1 += part1;
+
+        // whoever already had something set aside keeps the same value of a larger pot
+        uint256 n = v.cutOwners.length;
+        bool listed;
+        for (uint256 i; i < n; ++i) {
+            address who = v.cutOwners[i];
+            v.cutOf[who] = FullMath.mulDiv(v.cutOf[who], before, before + kept);
+            if (who == holder) listed = true;
+        }
+        v.cutOf[holder] += FullMath.mulDiv(kept, WAD, before + kept);
+        if (!listed) v.cutOwners.push(holder);
+    }
+
+    // the seat
+
+    /// @dev A bonded rival takes the seat if its quote is a step above the incumbent's standing
+    /// quote, or the incumbent has resigned or is no longer bonded. Otherwise a bonded
+    /// incumbent stays at its standing quote. Every bond that did not win is released.
+    function _seat(Vault storage v, uint160 at, int24 tick, uint256 worth) private {
+        bool fit = _seatable(v, at);
+        Seat memory s = v.seat;
+        Bid memory r = v.rival;
+        bool stay =
+            fit && s.holder != address(0) && !s.resigned && s.bond >= Ledger.need(v, at, tick, s.standing, worth);
+        bool take = fit && r.who != address(0) && r.bond >= Ledger.need(v, at, tick, r.quote, worth);
+
+        if (take && !(stay && r.quote < uint256(s.standing) + STEP)) {
+            _vacate(v);
+            v.seat = Seat(r.who, r.quote, false, r.quote, r.bond, r.most);
+            emit IPlimsoll.Seated(r.who, r.quote, r.bond, r.most);
+        } else {
+            if (r.who != address(0)) Ledger.owe(v, r.who, 0, r.bond);
+            if (stay) v.seat.quote = s.standing;
+            else _vacate(v);
+        }
+        delete v.rival;
+    }
+
+    function _vacate(Vault storage v) private {
+        address holder = v.seat.holder;
+        if (holder == address(0)) return;
+        Ledger.owe(v, holder, 0, v.seat.bond);
+        delete v.seat;
+        emit IPlimsoll.Vacated(holder);
+    }
+
+    /// @dev A line is only struck for a vault that can rest enough across the whole range. One
+    /// that has been run through to a single token waits without a seat.
+    function _seatable(Vault storage v, uint160 at) private view returns (bool) {
+        (uint256 held0, uint256 held1) = Ledger.tokensAt(v, at);
+        uint256 worth = MarginMath.quote(held0, at, false) + held1;
+        if (worth == 0) return true;
+        (Placed[3] memory placed,,) =
+            Placement.place(Tokens(held0, held1, v.frameLower, v.frameUpper, at, 0, TICK_SPACING, true));
+        return uint256(placed[0].liquidity) * 100 >= BOTH * Ledger.even(v, at, worth);
+    }
+
+    // deposits
+
     /// @dev Deposits join in the vault's own proportions at the mark, so no price decides what
-    /// a deposit is worth against the vault. What does not fit them goes back, and so does a
-    /// deposit whose owner did not accept this mark.
-    function _join(Vault storage v, uint160 at) private {
+    /// a deposit is worth against the vault. What does not fit them, or the room the seat has
+    /// left, goes back, and so does a deposit whose owner did not accept this mark.
+    function _join(Vault storage v, uint160 at, uint256 room) private {
         uint256 n = v.queue.length;
         if (n == 0) return;
         Terms memory t = _terms(v, at);
@@ -59,6 +161,7 @@ library Close {
             parts[i] = _part(c.amount0, c.amount1, t.held0, t.held1);
             total += parts[i];
         }
+        total = _fit(room, at, t, parts, total);
         t.minted = FullMath.mulDiv(t.base, total, WAD);
         bool none = t.first && t.minted <= v.dead;
         uint256 minted;
@@ -67,6 +170,32 @@ library Close {
         }
         delete v.queue;
         v.totalShares += minted;
+    }
+
+    /// @dev With a manager seated deposits are taken, pro rata, only as far as the bond and the
+    /// capital the bid named will carry, less a tenth.
+    function _room(Vault storage v, uint160 at, int24 tick, uint256 worth) private view returns (uint256 room) {
+        if (v.seat.holder == address(0)) return type(uint256).max;
+        uint256 carried = FullMath.mulDiv(v.seat.bond, WAD, Ledger.rate(at, tick, v.seat.quote) + MARGIN);
+        if (v.seat.most < carried) carried = v.seat.most;
+        room = FullMath.mulDiv(carried, 100, 100 + SPARE);
+        room = room > worth ? room - worth : 0;
+    }
+
+    function _fit(uint256 room, uint160 at, Terms memory t, uint256[] memory parts, uint256 total)
+        private
+        pure
+        returns (uint256)
+    {
+        if (total == 0 || room == type(uint256).max) return total;
+        uint256 joining = FullMath.mulDiv(MarginMath.quote(t.held0, at, false) + t.held1, total, WAD);
+        if (room >= joining) return total;
+        total = 0;
+        for (uint256 i; i < parts.length; ++i) {
+            parts[i] = FullMath.mulDiv(parts[i], room, joining);
+            total += parts[i];
+        }
+        return total;
     }
 
     /// @dev What a deposit is measured against. A vault holding nothing has no proportions of
@@ -114,9 +243,23 @@ library Close {
         emit IPlimsoll.Joined(c.who, take0, take1, shares);
     }
 
-    function _floor(int24 tick) private pure returns (int24) {
-        int24 whole = tick / TICK_SPACING;
-        if (tick % TICK_SPACING < 0) --whole;
-        return whole * TICK_SPACING;
+    // the next line
+
+    /// @dev The vault's own tokens placed across the new reference range with no swap, earning
+    /// nothing, scaled up by the quote. Worth what the tokens are worth at the mark.
+    function _strike(Vault storage v, uint160 at) private {
+        if (v.seat.holder == address(0)) {
+            delete v.line;
+            return;
+        }
+        (uint256 held0, uint256 held1) = Ledger.tokensAt(v, at);
+        (Placed[3] memory placed,,) =
+            Placement.place(Tokens(held0, held1, v.frameLower, v.frameUpper, at, 0, TICK_SPACING, true));
+        uint256 scale = WAD + v.seat.quote;
+        for (uint256 i; i < 3; ++i) {
+            uint256 liquidity = FullMath.mulDiv(placed[i].liquidity, scale, WAD);
+            if (liquidity > type(uint128).max) liquidity = type(uint128).max;
+            v.line[i] = Slot(placed[i].lower, placed[i].upper, uint128(liquidity));
+        }
     }
 }
