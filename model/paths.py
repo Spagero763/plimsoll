@@ -7,7 +7,7 @@ import random
 from rules import YEAR
 
 START = math.sqrt(2500.0)
-TAPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "swaps_eth_usdc_5bp.csv.gz")
+TAPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "week1.csv.gz")
 Q96 = 2.0**96
 
 
@@ -31,11 +31,11 @@ def gbm(seed, steps, dt, sigma, jump_rate=0.0, jump_size=0.0, gap=0.0):
     return out
 
 
-def tape_blocks():
+def tape_blocks(path=None):
     """The real tape as [(block, [(sqrt price after the swap, pool liquidity in range)])],
     in raw token units."""
     out = []
-    with gzip.open(TAPE, "rt") as f:
+    with gzip.open(path or TAPE, "rt") as f:
         for row in csv.DictReader(f):
             b = int(row["block"])
             swap = (int(row["sqrtPriceX96"]) / Q96, float(row["liquidity"]))

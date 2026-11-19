@@ -21,7 +21,7 @@ Every line of `BAR.md`, in the order it was registered, with where the result is
 | G1 | No epoch short at the mark with a quote | pass: 0 of 30,090 | `seat.md` |
 | G2 | A manager who sandwiches its own reposition does not come out ahead | pass, 18 cases | `test_sandwich.py` |
 | G3 | Highest quote each book can break even on | reported | `seat.md` |
-| G4 | The ordering holds on two further real weeks | not run: waiting on data | |
+| G4 | The ordering holds on two further real weeks | fail: it holds in the first (a +-2% book breaks even at 27.9 bps a day against 7.3 at rest) and not in the second, where the price ran up 8% and every book but the resting one lost at a quote of zero | `weeks.md` |
 | H1 | Idle and wider-than-reference books are refused; no accepted book is ahead of the line | pass at the strike price. The third review showed it failing later in an epoch for any vault not in balance; closed by J1 | `test_concentrate.py` |
 | H2 | No accepted book out-quotes a resting vault in the arbitrage-only worlds | pass: 31.1 against 31.2 bps a week | `seat.md` |
 | H3 | Choosing after the lock is worth at most 0.5 bps a close | pass at 3,600 s; 900 s and 1,800 s fail | `lock.md` |
@@ -46,4 +46,5 @@ Every line of `BAR.md`, in the order it was registered, with where the result is
 - A2 and B1 are limits of marking to a pool price and are stated as such in `SPEC.md`. A2 led to the floor and to reading the mark only across resting liquidity.
 - C1 is a property of a mark that trails the price. The vault is brought to rest inside the lock so that a close depends as little as possible on where the mark sits.
 - H6 and I5 failed the same line in opposite directions, and J4 passes it. None of the three was a rate: value per share equals the line at the mark to rounding at every close.
+- G4 failed on a trending week. A tight book earns more than a resting vault while the price stays near it and loses when the price runs through it, and a week of each is in the data. The mechanism does not need tight books to win: in the losing week the bond is what pays, and the quote a manager can afford falls to what resting earns.
 - The third review's findings are listed in `BAR.md` section J with the rule that closed each. What no rule closes is stated in `SPEC.md`: a vault that never swaps is left in one token by a book that is run through, and waits there.

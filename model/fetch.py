@@ -8,12 +8,14 @@ import os
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 RPC = os.environ.get("UNICHAIN_RPC_URL", "https://mainnet.unichain.org")
 MANAGER = "0x1f98400000000000000000000000000000000004"
 SWAP = "0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f"
 POOL = "0x3258f413c7a88cda2fa8709a589d221a80f6574f63df5a5b6774485d8acc39d9"
-STEP = 5000
+STEP = 1000
+WORKERS = 4
 
 
 def call(method, params, tries=8):
@@ -39,14 +41,15 @@ def signed(word, bits):
     return n - (1 << bits) if n >> (bits - 1) else n
 
 
-def rows(first, last):
-    for start in range(first, last + 1, STEP):
-        end = min(start + STEP - 1, last)
-        logs = call("eth_getLogs", [{"address": MANAGER, "topics": [SWAP, POOL], "fromBlock": hex(start), "toBlock": hex(end)}])
-        for log in logs:
-            data = log["data"][2:]
-            words = [data[i : i + 64] for i in range(0, len(data), 64)]
-            yield (
+def chunk(span):
+    start, end = span
+    logs = call("eth_getLogs", [{"address": MANAGER, "topics": [SWAP, POOL], "fromBlock": hex(start), "toBlock": hex(end)}])
+    out = []
+    for log in logs:
+        data = log["data"][2:]
+        words = [data[i : i + 64] for i in range(0, len(data), 64)]
+        out.append(
+            (
                 int(log["blockNumber"], 16),
                 int(log["transactionIndex"], 16),
                 int(log["logIndex"], 16),
@@ -58,7 +61,17 @@ def rows(first, last):
                 signed(words[4], 24),
                 int(words[5], 16),
             )
-        print(f"{end - first + 1:,} of {last - first + 1:,} blocks", file=sys.stderr, flush=True)
+        )
+    return out
+
+
+def rows(first, last):
+    spans = [(start, min(start + STEP - 1, last)) for start in range(first, last + 1, STEP)]
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for done, part in enumerate(pool.map(chunk, spans), 1):
+            yield from part
+            if done % 50 == 0 or done == len(spans):
+                print(f"{done:,} of {len(spans):,} requests", file=sys.stderr, flush=True)
 
 
 def main():
