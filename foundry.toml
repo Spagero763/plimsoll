@@ -16,3 +16,19 @@ runs = 2000
 runs = 256
 depth = 128
 fail_on_revert = false
+
+[profile.long]
+src = "src"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.26"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 800
+bytecode_hash = "none"
+fs_permissions = [{ access = "read", path = "test/vectors" }]
+
+[profile.long.invariant]
+runs = 600
+depth = 512
+fail_on_revert = false

@@ -38,8 +38,12 @@ abstract contract Rig is Test, Deployers {
 
     /// @dev The constructor has to run at an address that carries the hook's flags.
     function _deploy(uint160 prefix) internal returns (Plimsoll) {
+        return _deploy(prefix, LEAST, DEAD);
+    }
+
+    function _deploy(uint160 prefix, uint256 least, uint256 dead) internal returns (Plimsoll) {
         address at = address(FLAGS ^ (prefix << 144));
-        vm.etch(at, abi.encodePacked(type(Plimsoll).creationCode, abi.encode(manager, TAU, EPOCH, LOCK, LEAST, DEAD)));
+        vm.etch(at, abi.encodePacked(type(Plimsoll).creationCode, abi.encode(manager, TAU, EPOCH, LOCK, least, dead)));
         (bool ok, bytes memory runtime) = at.call("");
         require(ok, "constructor");
         vm.etch(at, runtime);

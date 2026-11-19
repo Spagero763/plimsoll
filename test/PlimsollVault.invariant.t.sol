@@ -258,6 +258,8 @@ contract Crowd is Test {
 
 /// forge-config: default.invariant.runs = 64
 /// forge-config: default.invariant.depth = 512
+/// forge-config: long.invariant.runs = 600
+/// forge-config: long.invariant.depth = 512
 contract PlimsollVaultInvariantTest is Rig {
     Crowd internal crowd;
     uint256 internal nobodys;
