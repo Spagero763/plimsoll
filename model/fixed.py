@@ -70,6 +70,77 @@ def value(liq, sa, sb, s, up):
     return quote(x, s, up) + y
 
 
+def tick_at(s):
+    """Greatest tick whose sqrt price is at or below s."""
+    lo, hi = -887_272, 887_272
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if sqrt_price_at_tick(mid) <= s:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def liquidity_for0(sa, sb, x):
+    return mul_div(x, mul_div(sa, sb, Q96), sb - sa)
+
+
+def liquidity_for1(sa, sb, y):
+    return mul_div(y, Q96, sb - sa)
+
+
+def liquidity_for(s, sa, sb, x, y):
+    if s <= sa:
+        return liquidity_for0(sa, sb, x)
+    if s >= sb:
+        return liquidity_for1(sa, sb, y)
+    return min(liquidity_for0(s, sb, x), liquidity_for1(sa, s, y))
+
+
+def place(x, y, lo, hi, spot, spacing, anchor=0):
+    """Tokens into the tick range [lo, hi] with no swap, the way the hook places them: as
+    much as both allow across the whole range, then each leftover single-sided from the edge
+    of the price's tick interval to the end of the range on its own side. With an anchor the
+    first is no more than the tokens would allow at that price and the leftovers keep to
+    their own side of it too. Returns up to three (liquidity, lower, upper) and what could
+    not be placed. Liquidity rounds down and what it costs rounds up, as the pool charges."""
+    slots, x, y = place_slots(x, y, lo, hi, spot, spacing, anchor)
+    return [leg for leg in slots if leg[0]], x, y
+
+
+def place_slots(x, y, lo, hi, spot, spacing, anchor=0):
+    """The same, always as three slots: across the range, token0 left over, token1 left over."""
+    sa, sb = sqrt_price_at_tick(lo), sqrt_price_at_tick(hi)
+    liq = liquidity_for(spot, sa, sb, x, y)
+    if anchor:
+        liq = min(liq, liquidity_for(anchor, sa, sb, x, y))
+    legs = [(0, 0, 0)] * 3
+    if liq:
+        u0, u1 = amounts(liq, sa, sb, spot, True)
+        x, y = x - u0, y - u1
+        legs[0] = (liq, lo, hi)
+    dn = tick_at(spot) // spacing * spacing
+    up = dn + spacing
+    if anchor:
+        below = tick_at(anchor) // spacing * spacing
+        dn, up = min(dn, below), max(up, below + spacing)
+    up, dn = max(up, lo), min(dn, hi)
+    if up < hi:
+        su = sqrt_price_at_tick(up)
+        l0 = liquidity_for0(su, sb, x)
+        if l0:
+            x -= amount0(su, sb, l0, True)
+            legs[1] = (l0, up, hi)
+    if dn > lo:
+        sd = sqrt_price_at_tick(dn)
+        l1 = liquidity_for1(sa, sd, y)
+        if l1:
+            y -= amount1(sa, sd, l1, True)
+            legs[2] = (l1, lo, dn)
+    return legs, x, y
+
+
 class Book:
     def __init__(self, legs, held0, held1):
         """legs: (liquidity, sqrt lower, sqrt upper). held: fees owed plus undeployed tokens."""

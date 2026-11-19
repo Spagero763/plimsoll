@@ -37,6 +37,30 @@ def marks():
     write("mark.hex", count, body)
 
 
+def placements():
+    rng = random.Random(91)
+    count, body = 600, b""
+    for _ in range(count):
+        tick = rng.randrange(-250_000, 250_000)
+        spot = fixed.sqrt_price_at_tick(tick) + rng.randrange(0, 1 << 58)
+        lo = (tick - rng.randrange(-300, 2500)) // 10 * 10
+        hi = lo + rng.randrange(1, 400) * 10
+        worth = 10 ** rng.randrange(6, 24)
+        share = rng.choice((0.0, 1.0, rng.random(), rng.random()))
+        price = (spot / fixed.Q96) ** 2
+        x, y = int(share * worth / price), int((1 - share) * worth)
+        anchor = 0
+        if rng.random() < 0.5:
+            anchor = fixed.sqrt_price_at_tick(tick + rng.randrange(-60, 60)) + rng.randrange(0, 1 << 58)
+        slots, left0, left1 = fixed.place_slots(x, y, lo, hi, spot, 10, anchor)
+        fields = [x, y, lo, hi, spot, anchor]
+        for liq, a, b in slots:
+            fields += [liq, a, b]
+        fields += [left0, left1]
+        body += b"".join(word(f) for f in fields)
+    write("placement.hex", count, body)
+
+
 def write(name, count, body):
     path = os.path.join(os.path.dirname(OUT), name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -47,6 +71,7 @@ def write(name, count, body):
 
 def main():
     marks()
+    placements()
     rng = random.Random(2024)
     body = b""
     for _ in range(COUNT):
