@@ -322,6 +322,34 @@ contract PlimsollVaultTest is Rig {
         _accounted();
     }
 
+    function test_pastTheGuardNothingGoesAcrossTheRangeWhateverTheVaultHolds() public {
+        _seeded();
+        // trade up first, so the vault has earned some token1, then run the price out the bottom
+        vm.warp(block.timestamp + 1 days);
+        _swapTo(900);
+        vm.warp(block.timestamp + 1 days);
+        _swapTo(-3000);
+        _toDeadline();
+        (uint256 held0, uint256 held1) = hook.tokensAt(_price());
+        assertGt(held1, 1e15);
+        assertGt(held0, held1);
+        hook.poke();
+        assertTrue(hook.rested());
+
+        // the pool price is parked where it cost nothing to put: nothing is placed around it,
+        // and each token rests on its own side of the mark and of the price
+        assertEq(hook.position(0, true).liquidity, 0);
+        assertEq(hook.position(0, false).liquidity, 0);
+        Slot memory above = hook.position(1, false);
+        Slot memory below = hook.position(2, false);
+        assertGt(above.liquidity, 0);
+        assertGt(below.liquidity, 0);
+        assertGe(above.lower, -1830);
+        assertLe(below.upper, -3000);
+        _placed();
+        _accounted();
+    }
+
     // later deposits
 
     function test_laterDepositJoinsInTheVaultsProportionsAndDilutesNobody() public {

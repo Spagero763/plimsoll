@@ -295,6 +295,24 @@ contract PlimsollSeatTest is Rig {
         _accounted();
     }
 
+    function test_rivalWhoseBondDoesNotCarryTheSettledVaultIsNotSeated() public {
+        // the incumbent owes 15% and the vault is that far under its line: the bond will pay it in
+        _seated(15e16);
+        uint256 worth = _vaultWorth(hook.mark());
+        uint256 enough = _posts(16e16, worth * 110 / 100) + 1e15;
+        _bid(eve, 16e16, enough, ANY);
+
+        _toDeadline();
+        hook.poke();
+        // what the rival posted carried the vault as it stood with a tenth to spare, and the
+        // vault it would have to carry is now 15% larger
+        assertGt(_vaultWorth(hook.mark()), worth * 113 / 100);
+        assertTrue(hook.seat().holder != eve);
+        (, uint256 back) = hook.owed(eve);
+        assertEq(back, enough);
+        _accounted();
+    }
+
     // deposits against the seat
 
     function test_depositsAreTakenOnlyAsFarAsTheBondCarries() public {

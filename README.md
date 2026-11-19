@@ -99,6 +99,7 @@ The swap data is the pool's own log, fetched from the public endpoint by `model/
 - **An uncontested seat at a quote of zero keeps the fees.** The contest is the only thing that makes a manager quote.
 - **A close is struck at a mark that trails the price.** Each one is a little better or worse for the manager than a close at the price itself, zero on average. The lock exists so that nobody can act on the sign.
 - **The ceiling refuses most re-centring of a tight book in a lopsided vault.** That costs such a manager 3 to 13 bps a week in the model.
+- **A vault that has never rested has no liquidity in its pool, so its price costs nothing to move.** Someone willing to pay gas every block can hold it off the mark and delay the first rest. Nothing is lost and exits stay open, and one rest ends it for good, since from then on the mark is read only across the vault. Whoever opens a pool should see it through its first rest.
 - **The first deposits into a new pool should come from whoever opens it**, and the vault has not been audited. The reviews it has had are listed above and were adversarial, but they are not an audit.
 - Tokens that take a fee on transfer or change balances by themselves are not supported.
 
