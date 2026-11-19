@@ -14,7 +14,8 @@ from clmath import amounts, interval, range_around
 from paths import START
 from policies import fit
 from rules import MAX_SQRT, Params, cap, concentrate, gap, strike, strike_from, worst_gap
-from vault import Refused, Vault
+from tests import vaults
+from vault import Refused
 
 P = Params()
 CAPITAL = 1e6
@@ -33,12 +34,8 @@ def mix(share, capital=CAPITAL, spot=START):
     return share * capital / spot**2, (1 - share) * capital
 
 
-def seated(x, y, quote=QUOTE, bond=0.2 * CAPITAL):
-    v = Vault(P, 0, START)
-    v.commit("ann", x, y, 10, START)
-    v.bid("mgr", quote, bond, 20, START)
-    v.poke(WEEK, START)
-    return v
+def seated(x, y, quote=QUOTE, bond=0.2 * CAPITAL, rest=True):
+    return vaults.seated(quote, bond, (x, y), rest)
 
 
 def scan(ref, book, spot):
@@ -70,7 +67,7 @@ class Line(unittest.TestCase):
         self.assertLess(worst_gap(strike_from(P, x, y, START), rested), 1e-6)
 
     def test_a_manager_who_does_nothing_owes_only_the_quote_at_every_price(self):
-        for share in (0.05, 0.3, 0.5, 0.9):
+        for share in (0.1, 0.3, 0.5, 0.9):
             v = seated(*mix(share))
             self.assertTrue(v.rested)
             top = v.ref.value(MAX_SQRT)
@@ -157,11 +154,7 @@ class Floor(unittest.TestCase):
         self.assertLess(v.book.x * START**2 + v.book.y, 1e-6)
 
     def test_the_manager_cannot_move_before_the_vault_has_rested(self):
-        v = Vault(P, 0, START)
-        v.commit("ann", *balanced(), 10, START)
-        v.bid("mgr", QUOTE, 0.2 * CAPITAL, 20, START)
-        v.observe(WEEK, START)
-        v._close()
+        v = seated(*balanced(), rest=False)
         with self.assertRaises(Refused):
             v.reposition("mgr", v.frame.lo, v.frame.hi, WEEK + 1, START)
         v.rest(WEEK + 1, START)

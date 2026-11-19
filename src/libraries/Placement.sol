@@ -14,6 +14,8 @@ struct Placed {
 
 /// @param anchor Zero, or a second price. Slot 0 is then no larger than the balances would
 /// allow at the anchor, and the leftovers keep to their own side of it as well.
+/// @param across False leaves slot 0 empty: each balance rests on its own side and nothing
+/// spans the range. For a pool price that sits where it cost nothing to put.
 struct Tokens {
     uint256 amount0;
     uint256 amount1;
@@ -22,6 +24,7 @@ struct Tokens {
     uint160 sqrtPrice;
     uint160 anchor;
     int24 spacing;
+    bool across;
 }
 
 /// @notice Where two token balances go when they are put into a range with no swap.
@@ -39,7 +42,8 @@ library Placement {
         left0 = t.amount0;
         left1 = t.amount1;
 
-        uint128 across = _across(t.amount0, t.amount1, sqrtLower, sqrtUpper, t.sqrtPrice, t.anchor);
+        uint128 across =
+            t.across ? _across(t.amount0, t.amount1, sqrtLower, sqrtUpper, t.sqrtPrice, t.anchor) : 0;
         if (across != 0) {
             (uint256 cost0, uint256 cost1) = _cost(across, sqrtLower, sqrtUpper, t.sqrtPrice);
             left0 -= cost0;

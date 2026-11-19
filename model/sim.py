@@ -41,19 +41,19 @@ class Vault:
         self.credit = Credit(p, self.ref, spot)
         self.moves = self.rejected = 0
 
-    def ahead(self, trial):
+    def ahead(self, trial, spot):
         """Whether a move would leave the vault worth more, at some price, than it was as it
         came to rest plus the fees it has earned since."""
         top = self.rested.copy()
         top.x += self.book.earned0
         top.y += self.book.earned1
-        return worst_gap(trial, top) > 1e-9 * trial.value(1.0)
+        return worst_gap(trial, top) > 1e-9 * trial.value(spot)
 
     def step(self, spot, mark, trade_at=None):
         want = self.policy.target(self.book, spot, self.p, self.ref)
         if want:
             trial = concentrate(self.p, self.ref, self.book, *want, trade_at or spot)
-            if trial is not None and self.p.concentrate and self.ahead(trial):
+            if trial is not None and self.p.concentrate and self.ahead(trial, trade_at or spot):
                 trial = None
             if trial is not None and reposition_ok(self.bond, self.ref, trial):
                 self.book = trial

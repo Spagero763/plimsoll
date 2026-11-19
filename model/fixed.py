@@ -98,23 +98,26 @@ def liquidity_for(s, sa, sb, x, y):
     return min(liquidity_for0(s, sb, x), liquidity_for1(sa, s, y))
 
 
-def place(x, y, lo, hi, spot, spacing, anchor=0):
+def place(x, y, lo, hi, spot, spacing, anchor=0, across=True):
     """Tokens into the tick range [lo, hi] with no swap, the way the hook places them: as
     much as both allow across the whole range, then each leftover single-sided from the edge
     of the price's tick interval to the end of the range on its own side. With an anchor the
     first is no more than the tokens would allow at that price and the leftovers keep to
     their own side of it too. Returns up to three (liquidity, lower, upper) and what could
     not be placed. Liquidity rounds down and what it costs rounds up, as the pool charges."""
-    slots, x, y = place_slots(x, y, lo, hi, spot, spacing, anchor)
+    slots, x, y = place_slots(x, y, lo, hi, spot, spacing, anchor, across)
     return [leg for leg in slots if leg[0]], x, y
 
 
-def place_slots(x, y, lo, hi, spot, spacing, anchor=0):
-    """The same, always as three slots: across the range, token0 left over, token1 left over."""
+def place_slots(x, y, lo, hi, spot, spacing, anchor=0, across=True):
+    """The same, always as three slots: across the range, token0 left over, token1 left over.
+    With across unset the first slot stays empty."""
     sa, sb = sqrt_price_at_tick(lo), sqrt_price_at_tick(hi)
     liq = liquidity_for(spot, sa, sb, x, y)
     if anchor:
         liq = min(liq, liquidity_for(anchor, sa, sb, x, y))
+    if not across:
+        liq = 0
     legs = [(0, 0, 0)] * 3
     if liq:
         u0, u1 = amounts(liq, sa, sb, spot, True)

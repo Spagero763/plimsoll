@@ -1,5 +1,5 @@
 """The vault's rules around the bond, each against the way of taking money or locking funds
-that it closes. Found by three rounds of review; the notes that go with each are in BAR.md."""
+that it closes. Found by four rounds of review; the notes that go with each are in BAR.md."""
 import copy
 import math
 import os
@@ -10,60 +10,17 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from book import Book
-from clmath import LOG_TICK, amounts, interval, range_around
+from clmath import LOG_TICK, interval, range_around
 from paths import START
 from policies import fit
-from rules import Params, concentrate, gap, strike, strike_from, worst_gap
+from rules import concentrate, gap, strike_from, worst_gap
+from tests.vaults import CAPITAL, EARLY, K, P, QUOTE, WEEK, hold, mix, narrow, near, posted, seated, tokens, worth
 from vault import DEAD, Refused, Vault, rate
 
-P = Params()
-CAPITAL = 1e6
-QUOTE = 0.003
-WEEK = P.epoch
-K = P.fee / (1 - P.fee)
-EARLY = WEEK + 60
 
-
-def tokens(capital=CAPITAL, spot=START):
-    ref = strike(P, capital, spot)
-    return amounts(ref.liq, ref.sa, ref.sb, spot)
-
-
-def mix(share, capital=CAPITAL, spot=START):
-    return share * capital / spot**2, (1 - share) * capital
-
-
-def posted(quote=QUOTE, capital=CAPITAL, times=1.0):
-    """What a seat posts for this much capital at this quote."""
-    return times * (rate(P, START, quote) + P.margin) * capital
-
-
-def seated(quote=QUOTE, bond=None, held=None, rest=True):
-    """A vault one epoch in: two depositors, a manager, the book at rest."""
-    v = Vault(P, 0, START)
-    x, y = held or tokens()
-    v.commit("ann", 0.6 * x, 0.6 * y, 10, START)
-    v.commit("bob", 0.4 * x, 0.4 * y, 10, START)
-    v.bid("mgr", quote, posted(quote, times=1.5) if bond is None else bond, 20, START)
-    if rest:
-        v.poke(WEEK, START)
-    else:
-        v.observe(WEEK, START)
-        v._close()
-    return v
-
-
-def narrow(v, width=0.02, now=EARLY, spot=START):
-    v.reposition("mgr", *fit(v.ref, *range_around(spot, width, P.spacing), spot, P.spacing), now, spot)
-
-
-def worth(v, who, s):
-    return v.shares.get(who, 0.0) / v.supply * v.book.value(s)
-
-
-def hold(v, start, end, spot, step=300):
-    for t in range(start, end + 1, step):
-        v.observe(t, spot)
+def off(n):
+    """A pool price n ticks from START."""
+    return START * math.exp(0.5 * LOG_TICK * n)
 
 
 class Opening(unittest.TestCase):
@@ -77,10 +34,23 @@ class Opening(unittest.TestCase):
 
     def test_a_first_deposit_too_small_to_leave_dead_shares_is_returned(self):
         v = Vault(P, 0, START)
-        v.commit("ann", 0.0, 0.5 * DEAD, 10, START)
+        x, y = tokens(0.5 * DEAD)
+        v.commit("ann", x, y, 10, START, near())
         v.poke(WEEK, START)
         self.assertEqual(v.supply, 0.0)
-        self.assertEqual(v.owed["ann"], [0.0, 0.5 * DEAD])
+        self.assertAlmostEqual(v.owed["ann"][1], y)
+
+    def test_an_empty_vault_takes_both_tokens_in_balance_whoever_comes_first(self):
+        v = Vault(P, 0, START)
+        x, y = tokens()
+        v.commit("one token", 0.0, 1e6, 10, START, near())
+        v.commit("ann", x, 2 * y, 11, START, near())
+        v.poke(WEEK, START)
+        self.assertEqual(v.owed["one token"], [0.0, 1e6])
+        self.assertEqual(v.shares.get("one token", 0.0), 0.0)
+        self.assertAlmostEqual(v.shares["ann"], CAPITAL - DEAD, delta=1e-6)
+        self.assertAlmostEqual(v.owed["ann"][1], y, delta=1e-6)
+        self.assertTrue(v.seatable(START))
 
     def test_the_vault_comes_to_rest_with_a_floor_and_nothing_idle(self):
         v = seated()
@@ -96,7 +66,7 @@ class Deposits(unittest.TestCase):
     def test_a_deposit_joins_in_the_vaults_own_proportions(self):
         v = seated()
         x, y = tokens(0.2 * CAPITAL)
-        v.commit("cat", x, 3 * y, EARLY, START)
+        v.commit("cat", x, 3 * y, EARLY, START, near())
         v.poke(2 * WEEK, START)
         self.assertAlmostEqual(v.shares["cat"] / (v.supply - v.shares["cat"]), 0.2, delta=1e-9)
         self.assertAlmostEqual(v.owed["cat"][1], 2 * y, delta=y * 0.02)
@@ -104,102 +74,93 @@ class Deposits(unittest.TestCase):
 
     def test_a_deposit_of_one_token_into_a_vault_holding_both_is_returned(self):
         v = seated()
-        v.commit("cat", 0.0, 0.3 * CAPITAL, EARLY, START)
+        v.commit("cat", 0.0, 0.3 * CAPITAL, EARLY, START, near())
         supply = v.supply
         v.poke(2 * WEEK, START)
         self.assertEqual(v.supply, supply)
         self.assertEqual(v.owed["cat"], [0.0, 0.3 * CAPITAL])
 
-    def test_a_pushed_mark_gives_a_depositor_nothing_from_the_holders(self):
+    def test_a_band_has_to_hold_the_mark_and_be_narrow(self):
+        v = seated()
+        x, y = tokens(1000.0)
+        for band in ((START * 1.001, START * 1.004), (START * 0.99, START * 0.999), (START * 0.9, START * 1.1), (0.0, math.inf)):
+            with self.assertRaises(Refused):
+                v.commit("cat", x, y, EARLY, START, band)
+        v.commit("cat", x, y, EARLY, START, near())
+
+    def test_a_deposit_struck_outside_its_band_goes_back_untouched(self):
         for push in (0.9, 0.97, 1.03, 1.1):
             v = seated()
+            hx, hy = v.book.tokens(START)
+            v.commit("cat", 0.5 * hx, 0.5 * hy, EARLY, START, near())
+            hold(v, EARLY + 300, 2 * WEEK, START * math.sqrt(push))
+            v.poke(2 * WEEK + 1, START * math.sqrt(push))
+            self.assertEqual(v.owed["cat"], [0.5 * hx, 0.5 * hy])
+            self.assertEqual(v.shares.get("cat", 0.0), 0.0)
+
+    def test_inside_its_band_a_deposit_takes_nothing_from_the_holders_and_overpays_little(self):
+        for push in (0.994, 0.998, 1.002, 1.006):
+            v = seated()
             pushed = START * math.sqrt(push)
-            before = worth(v, "ann", START) + worth(v, "bob", START)
-            hx, hy = v.book.tokens(pushed)
-            v.commit("cat", 0.5 * hx, 0.5 * hy, EARLY, START)
+            before = (worth(v, "ann", START) + worth(v, "bob", START)) / (v.shares["ann"] + v.shares["bob"])
+            hx, hy = v.book.tokens(START)
+            v.commit("cat", 0.5 * hx, 0.5 * hy, EARLY, START, near())
             hold(v, EARLY + 300, 2 * WEEK, pushed)
             v.observe(2 * WEEK + 1, pushed)
             v._close()
-            after = worth(v, "ann", START) + worth(v, "bob", START)
-            paid = v.closes[-1][4]
-            self.assertGreaterEqual(after + 1e-6, before + paid * (CAPITAL - DEAD) / CAPITAL / 1.5 - 1e-3 * CAPITAL * abs(push - 1))
-            put_in = 0.5 * (hx * START**2 + hy) - v.owed.get("cat", [0, 0])[0] * START**2 - v.owed.get("cat", [0, 0])[1]
-            self.assertLessEqual(worth(v, "cat", START), put_in * (1 + QUOTE) + 1e-6 * CAPITAL)
+            self.assertGreater(v.shares.get("cat", 0.0), 0.0)
+            after = (worth(v, "ann", START) + worth(v, "bob", START)) / (v.shares["ann"] + v.shares["bob"])
+            self.assertGreaterEqual(after, before * (1 - 1e-12))
+            back = v.owed.get("cat", [0.0, 0.0])
+            put_in = (0.5 * hx - back[0]) * START**2 + 0.5 * hy - back[1]
+            self.assertLess(put_in / worth(v, "cat", START) - 1, 0.001)
 
-    def test_valued_at_the_mark_the_same_deposit_would_have_taken_from_them(self):
-        v = seated()
-        pushed = START * math.sqrt(0.9)
-        token0_cheap = pushed**2 / START**2
-        self.assertLess(token0_cheap, 0.91)
-
-    def test_the_first_deposit_cannot_be_taken_by_setting_an_empty_pools_price(self):
-        band = (START * 0.995, START * 1.005)
-        for first in ("victim", "thief"):
-            v = Vault(P, 0, START)
-            x, y = tokens()
-            order = (("victim", x, y), ("thief", 0.0, 1e6)) if first == "victim" else (("thief", 0.0, 1e6), ("victim", x, y))
-            for who, a, b in order:
-                v.commit(who, a, b, 10, START, band if who == "victim" else (0.0, math.inf))
-            pushed = START * math.sqrt(0.5)
-            hold(v, WEEK - 2 * P.lock, WEEK, pushed)
-            v.poke(WEEK, pushed)
-            self.assertEqual(v.owed["victim"], [x, y])
-            self.assertEqual(v.shares.get("victim", 0.0), 0.0)
-
-    def test_without_a_band_a_first_deposit_can_be_rested_at_a_price_someone_set(self):
-        v = Vault(P, 0, START)
-        x, y = tokens()
-        v.commit("victim", x, y, 10, START)
-        pushed = START * math.sqrt(0.5)
-        hold(v, 600, WEEK, pushed)
-        v.poke(WEEK, pushed)
-        self.assertTrue(v.rested)
-        self.assertLess(v.book.value(START), 0.9 * (x * START**2 + y))
-
-    def test_one_token_first_and_a_balanced_deposit_second_costs_the_second_nothing(self):
-        v = Vault(P, 0, START)
-        x, y = tokens()
-        v.commit("thief", 0.0, 1e6, 10, START)
-        v.commit("victim", x, y, 10, START)
-        v.poke(WEEK, START)
-        self.assertEqual(v.owed["victim"][0], x)
-        self.assertAlmostEqual(v.owed["victim"][1], 0.0, delta=1e-6)
-        self.assertAlmostEqual(v.shares["victim"] / v.shares["thief"], y / 1e6, places=12)
-        got = worth(v, "victim", START) + x * START**2
-        self.assertGreaterEqual(got, (x * START**2 + y) * (1 - DEAD / CAPITAL))
-
-    def test_deposits_are_taken_only_as_far_as_the_seat_carries(self):
+    def test_deposits_are_taken_only_as_far_as_the_seat_carries_with_room_to_spare(self):
         v = seated(bond=posted(times=3.0))
         x, y = tokens(10 * CAPITAL)
-        v.commit("flood", x, y, EARLY, START)
-        v.commit("dan", x / 100, y / 100, EARLY + 10, START)
+        v.commit("flood", x, y, EARLY, START, near())
+        v.commit("dan", x / 100, y / 100, EARLY + 10, START, near())
         v.poke(2 * WEEK, START)
         self.assertEqual(v.manager, "mgr")
         self.assertLessEqual(v.requirement(), v.bond)
-        self.assertLessEqual(v.book.value(START), v.room(v.quote, v.bond, v.most, START) * (1 + 1e-9))
+        self.assertAlmostEqual(v.book.value(START), v.carry(v.quote, v.bond, START) / (1 + P.spare), delta=1.0)
         got = worth(v, "flood", START) + v.owed["flood"][0] * START**2 + v.owed["flood"][1]
         self.assertAlmostEqual(got, 10 * CAPITAL, delta=1.0)
         self.assertAlmostEqual(worth(v, "dan", START) / worth(v, "flood", START), 0.01, places=9)
 
-    def test_a_bid_takes_no_more_capital_than_it_said(self):
-        v = seated(bond=posted(times=20.0))
-        v.most = 1.5 * CAPITAL
-        v.commit("flood", *tokens(10 * CAPITAL), EARLY, START)
+    def test_a_vault_filled_to_its_room_still_has_its_manager_a_week_later(self):
+        v = seated(bond=posted(times=3.0))
+        v.commit("flood", *tokens(10 * CAPITAL), EARLY, START, near())
         v.poke(2 * WEEK, START)
-        self.assertLessEqual(v.book.value(START), 1.5 * CAPITAL * (1 + 1e-9))
+        v.poke(3 * WEEK, START)
+        self.assertEqual(v.manager, "mgr")
 
-    def test_the_queue_is_bounded(self):
+    def test_a_bid_takes_no_more_capital_than_it_said_and_is_not_unseated_by_reaching_it(self):
+        v = seated(bond=posted(times=20.0))
+        v.most = 1.2 * CAPITAL
+        v.commit("flood", *tokens(10 * CAPITAL), EARLY, START, near())
+        v.poke(2 * WEEK, START)
+        self.assertAlmostEqual(v.book.value(START), 1.2 * CAPITAL / (1 + P.spare), delta=1.0)
+        v.most = 0.5 * CAPITAL
+        v.poke(3 * WEEK, START)
+        self.assertEqual(v.manager, "mgr")
+
+    def test_a_full_queue_gives_up_its_smallest_entry_to_a_larger_one(self):
         v = seated()
         x, y = tokens(100.0)
         for i in range(P.queue):
-            v.commit(f"d{i}", x, y, EARLY, START)
+            v.commit(f"d{i}", x * (1 + i), y * (1 + i), EARLY, START, near())
         with self.assertRaises(Refused):
-            v.commit("one more", x, y, EARLY, START)
+            v.commit("smaller", x / 2, y / 2, EARLY, START, near())
+        v.commit("larger", 5 * x, 5 * y, EARLY, START, near())
+        self.assertNotIn("d0", v.queue)
+        self.assertEqual(v.owed["d0"], [x, y])
+        self.assertEqual(len(v.queue), P.queue)
 
     def test_a_deposit_that_leaves_at_once_gets_back_what_it_put_in(self):
         v = seated()
         x, y = tokens(0.2 * CAPITAL)
-        v.commit("cat", x, y, EARLY, START)
+        v.commit("cat", x, y, EARLY, START, near())
         v.poke(2 * WEEK, START)
         bond = v.bond
         ox, oy = v.exit("cat", v.shares["cat"], 2 * WEEK + 1, START)
@@ -284,6 +245,13 @@ class Bond(unittest.TestCase):
         v.withdraw_bond("mgr", v.bond, EARLY, START)
         self.assertEqual(v.bond, 0.0)
 
+    def test_no_bond_leaves_before_the_vault_has_rested(self):
+        v = seated(rest=False)
+        with self.assertRaises(Refused):
+            v.withdraw_bond("mgr", 1.0, WEEK + 1, START)
+        v.rest(WEEK + 1, START)
+        v.withdraw_bond("mgr", 1.0, WEEK + 2, START)
+
     def test_nothing_is_forgiven_at_a_close(self):
         v = seated()
         bond = v.bond
@@ -295,10 +263,7 @@ class Bond(unittest.TestCase):
         self.assertAlmostEqual(value, CAPITAL * (1 + QUOTE), delta=1e-6)
 
     def test_above_the_line_the_excess_is_set_aside_and_paid_when_the_vault_next_rests(self):
-        v = seated(rest=False)
-        v.book.y += 0.02 * CAPITAL
-        line = v.ref.value(START)
-        v.rest(WEEK + 1, START)
+        v = seated()
         v.book.y += 0.02 * CAPITAL
         v.observe(2 * WEEK, START)
         v._close()
@@ -311,15 +276,20 @@ class Bond(unittest.TestCase):
         self.assertAlmostEqual(v.owed["mgr"][0] * START**2 + v.owed["mgr"][1], kept, delta=1e-6)
         self.assertEqual(v.book.aside, [])
         self.assertLessEqual(v.requirement(), v.bond)
-        self.assertGreater(line, 0)
 
-    def test_fees_washed_into_the_vault_do_not_raise_what_a_rival_must_carry(self):
+    def test_what_was_set_aside_can_be_claimed_without_waiting_for_a_rest(self):
         v = seated()
-        v.bid("rival", 0.01, posted(0.01, times=1.15), EARLY, START)
-        v.book.y += 0.5 * CAPITAL
-        v.poke(2 * WEEK, START)
-        self.assertEqual(v.manager, "rival")
-        self.assertAlmostEqual(v.closes[-1][6], CAPITAL * (1 + QUOTE), delta=1e-6)
+        v.book.y += 0.02 * CAPITAL
+        v.observe(2 * WEEK, START)
+        v._close()
+        kept = v.closes[-1][5]
+        v.claim(2 * WEEK + 1, off(400))
+        got = v.owed["mgr"][0] * START**2 + v.owed["mgr"][1]
+        self.assertGreaterEqual(got, kept * (1 - 1e-9))
+        self.assertLess(got, kept * 1.005)
+        self.assertFalse(v.rested)
+        with self.assertRaises(Refused):
+            v.claim(2 * WEEK + 2, START)
 
 
 class Seat(unittest.TestCase):
@@ -339,8 +309,7 @@ class Seat(unittest.TestCase):
         self.assertAlmostEqual(rate(P, START, 0.0), math.sqrt(1 + P.ref_width) - 1, delta=1e-3)
         rng = random.Random(61)
         for _ in range(300):
-            share = rng.random()
-            held = mix(share)
+            held = mix(rng.random())
             line = strike_from(P, *held, START, QUOTE)
             book = Book(*held)
             book.rest(line.lo, line.hi, START, P.spacing, 0.0)
@@ -353,12 +322,22 @@ class Seat(unittest.TestCase):
     def test_a_standing_bid_is_displaced_only_by_a_higher_quote(self):
         v = seated()
         v.bid("first", 0.01, posted(0.01, times=1.15), EARLY, START)
-        v.book.y += 0.3 * CAPITAL
         for quote in (0.0, 0.005, 0.01):
             with self.assertRaises(Refused):
                 v.bid("low", quote, posted(quote, times=5), EARLY + 60, START)
         v.bid("high", 0.0101, posted(0.0101, times=1.6), EARLY + 120, START)
         self.assertEqual(v.owed["first"][1], posted(0.01, times=1.15))
+
+    def test_fees_washed_into_the_vault_raise_nothing_a_rival_must_carry(self):
+        before, during = seated(), seated()
+        before.book.y += 0.5 * CAPITAL
+        before.bid("rival", 0.01, posted(0.01, times=1.15), EARLY, START)
+        during.bid("rival", 0.01, posted(0.01, times=1.15), EARLY, START)
+        during.book.y += 0.5 * CAPITAL
+        for v in (before, during):
+            v.poke(2 * WEEK, START)
+            self.assertEqual(v.manager, "rival")
+            self.assertAlmostEqual(v.closes[-1][6], CAPITAL * (1 + QUOTE), delta=1e-6)
 
     def test_a_rival_can_add_to_its_bond(self):
         v = seated()
@@ -378,6 +357,12 @@ class Seat(unittest.TestCase):
         v.bid("rival", 0.004, posted(0.004, times=1.15), between, START)
         v.poke(2 * WEEK, START)
         self.assertEqual(v.manager, "rival")
+
+    def test_a_rival_has_to_beat_the_incumbent_by_a_step(self):
+        v = seated()
+        v.bid("rival", QUOTE + 1e-9, posted(times=1.15), EARLY, START)
+        v.poke(2 * WEEK, START)
+        self.assertEqual(v.manager, "mgr")
 
     def test_the_incumbent_keeps_the_seat_by_matching_in_time(self):
         v = seated(bond=posted(0.01, times=1.5))
@@ -409,12 +394,12 @@ class Seat(unittest.TestCase):
         v.bid("mgr", QUOTE, 1.01 * need, 10, START)
 
     def test_a_vault_run_through_to_one_token_has_no_seat(self):
-        for held in (mix(0.0), mix(1.0), mix(0.003), mix(0.997)):
+        for held in (mix(0.0), mix(1.0), mix(0.02), mix(0.98)):
             v = seated(held=held)
             self.assertIsNone(v.manager)
             self.assertIsNone(v.ref)
             self.assertAlmostEqual(v.owed["mgr"][1], posted(QUOTE, times=1.5))
-        for held in (mix(0.02), mix(0.5), mix(0.98)):
+        for held in (mix(0.1), mix(0.5), mix(0.9)):
             self.assertEqual(seated(held=held).manager, "mgr")
 
 
@@ -428,6 +413,13 @@ class Moves(unittest.TestCase):
         with self.assertRaises(Refused):
             v.reposition("ann", *want, WEEK + 2, START)
         v.reposition("mgr", *want, WEEK + 2, START)
+
+    def test_a_range_that_is_no_range_is_refused(self):
+        v = seated()
+        dn, _ = interval(START, P.spacing)
+        for lo, hi in ((dn, dn), (dn + P.spacing, dn), (v.frame.lo - P.spacing, v.frame.hi)):
+            with self.assertRaises(Refused):
+                v.reposition("mgr", lo, hi, EARLY, START)
 
     def test_a_reposition_outside_the_callers_price_bound_is_refused(self):
         v = seated()
@@ -443,7 +435,7 @@ class Moves(unittest.TestCase):
             narrow(v, 0.005, EARLY + 60)
 
     def test_spreading_wider_than_the_line_once_the_price_is_in_its_one_sided_position_is_refused(self):
-        for share, move in ((0.95, 1.10), (0.8, 1.10), (0.2, 0.90), (0.05, 0.90)):
+        for share, move in ((0.9, 1.10), (0.8, 1.10), (0.2, 0.90), (0.1, 0.90)):
             v = seated(quote=0.0, held=mix(share))
             there = START * math.sqrt(move)
             wide = concentrate(P, v.ref, v.book, v.frame.lo, v.frame.hi, there)
@@ -458,7 +450,7 @@ class Moves(unittest.TestCase):
         rng = random.Random(62)
         moves = 0
         for _ in range(300):
-            v = seated(quote=0.0, held=mix(rng.choice((0.05, 0.2, 0.5, 0.8, 0.95))), bond=0.2 * CAPITAL)
+            v = seated(quote=0.0, held=mix(rng.choice((0.1, 0.2, 0.5, 0.8, 0.9))), bond=0.2 * CAPITAL)
             spot, t = START, EARLY
             for _ in range(6):
                 new = spot * math.exp(rng.uniform(-0.04, 0.04))
@@ -473,10 +465,10 @@ class Moves(unittest.TestCase):
                     moves += 1
                 except Refused:
                     pass
-                earned = lambda s: v.book.earned0 * s * s + v.book.earned1
                 for j in range(-20, 21):
                     s = START * math.exp(j / 40)
-                    self.assertLessEqual(-gap(v.ref, v.book, s), earned(s) + 1e-6 * CAPITAL)
+                    earned = v.book.earned0 * s * s + v.book.earned1
+                    self.assertLessEqual(-gap(v.ref, v.book, s), earned + 1e-6 * CAPITAL)
         self.assertGreater(moves, 300)
 
     def test_a_tighter_book_is_always_allowed(self):
@@ -490,21 +482,26 @@ class Lock(unittest.TestCase):
         v = seated(bond=posted(0.02, times=1.5))
         late = 2 * WEEK - P.lock + 1
         x, y = tokens(1000.0)
-        v.commit("dan", x, y, EARLY, START)
+        v.commit("dan", x, y, EARLY, START, near())
         for call in (
             lambda: v.bid("rival", 0.02, posted(0.02, times=1.2), late, START),
             lambda: v.requote("mgr", 0.02, late, START),
             lambda: v.resign("mgr", late, START),
             lambda: v.add_bond("mgr", 1.0, late, START),
             lambda: v.withdraw_bond("mgr", 1.0, late, START),
-            lambda: v.commit("eve", x, y, late, START),
+            lambda: v.commit("eve", x, y, late, START, near()),
             lambda: v.cancel("dan", late, START),
             lambda: narrow(v, 0.05, late, START),
-            lambda: v.rest(late, START),
         ):
             with self.assertRaises(Refused):
                 call()
         v.exit("ann", 1000.0, late, START)
+
+    def test_a_vault_that_has_not_rested_by_the_lock_does_not_rest_inside_it(self):
+        v = seated(rest=False)
+        with self.assertRaises(Refused):
+            v.rest(2 * WEEK - P.lock + 1, START)
+        self.assertFalse(v.rested)
 
 
 class Close(unittest.TestCase):
@@ -529,8 +526,9 @@ class Close(unittest.TestCase):
 
     def test_after_a_close_run_late_the_next_epoch_is_a_whole_one(self):
         v = seated()
+        closes = len(v.closes)
         v.poke(int(3.5 * WEEK), START)
-        self.assertEqual(len(v.closes), 2)
+        self.assertEqual(len(v.closes), closes + 1)
         self.assertEqual(v.closes[-1][0], 2 * WEEK)
         self.assertEqual(v.deadline, int(3.5 * WEEK) + WEEK)
 
@@ -542,8 +540,8 @@ class Close(unittest.TestCase):
             narrow(v, rng.choice((0.003, 0.02, 0.1)))
             spot = START * math.exp(rng.uniform(-0.08, 0.08))
             v.book.accrue(START, spot, K)
-            x, y = v.book.tokens(spot)
-            v.commit("cat", 0.1 * x * rng.random(), 0.1 * y * rng.random(), EARLY + 30, START)
+            x, y = v.book.tokens(START)
+            v.commit("cat", 0.1 * x * rng.random(), 0.1 * y * rng.random(), EARLY + 30, START, near())
             for t in range(WEEK + 600, 2 * WEEK, 3600):
                 v.observe(t, spot)
             v.poke(2 * WEEK, spot)
@@ -553,49 +551,69 @@ class Close(unittest.TestCase):
 
 class Rest(unittest.TestCase):
     def one_sided(self):
-        v = Vault(P, 0, START)
-        v.commit("ann", 0.0, CAPITAL, 10, START)
-        v.poke(WEEK, START)
-        v.book.fixed[0].f0 += 1.0 / START**2
+        """A vault all in token1 with a little token0 owed in fees, closed and not yet rested."""
+        v = seated(held=mix(0.0))
+        v.book.fixed[0].f0 += 150.0 / START**2
         v.observe(2 * WEEK, START)
         v._close()
         return v
 
-    def test_a_vault_coming_to_rest_lands_where_its_line_is_and_not_at_a_pushed_price(self):
+    def test_past_the_guard_nothing_is_placed_across_the_range_and_the_vault_loses_nothing(self):
         v = self.one_sided()
         before = v.book.value(START)
-        far = v.frame.sb * 0.999
-        v.rest(2 * WEEK + 1, far)
+        v.rest(2 * WEEK + 1, v.frame.sb * 0.999)
         self.assertGreaterEqual(v.book.value(START), before * (1 - 1e-6))
+        self.assertNotIn((v.frame.lo, v.frame.hi), {(leg.lo, leg.hi) for leg in v.book.every()})
 
     def test_placed_at_the_pool_price_the_same_rest_would_have_lost_the_vault_several_percent(self):
         v = self.one_sided()
         before = v.book.value(START)
-        far = v.frame.sb * 0.999
         naive = v.book.copy()
-        naive.rest(v.frame.lo, v.frame.hi, far, P.spacing, P.floor)
+        naive.rest(v.frame.lo, v.frame.hi, v.frame.sb * 0.999, P.spacing, P.floor)
         self.assertLess(naive.value(START), 0.97 * before)
+
+    def test_a_sliver_of_the_scarce_token_does_not_widen_where_the_mark_is_read(self):
+        v = self.one_sided()
+        v.rest(2 * WEEK + 1, START)
+        self.assertIn((v.frame.lo, v.frame.hi), {(leg.lo, leg.hi) for leg in v.book.every()})
+        self.assertLess(v.span[1], START * 1.001)
+        hold(v, 2 * WEEK + 300, 2 * WEEK + 7200, v.frame.sb)
+        self.assertLess(v.mark(), START * 1.001)
+
+    def test_read_across_the_sliver_the_mark_would_walk_to_the_end_of_the_range(self):
+        v = self.one_sided()
+        v.rest(2 * WEEK + 1, START)
+        v.span = (v.frame.sa, v.frame.sb)
+        hold(v, 2 * WEEK + 300, 2 * WEEK + 7200, v.frame.sb)
+        self.assertGreater(v.mark(), START * 1.08)
 
     def test_the_rest_runs_once_and_only_near_the_mark(self):
         v = seated(rest=False)
         self.assertFalse(v.rested)
         with self.assertRaises(Refused):
-            v.rest(WEEK, START * math.exp(0.5 * LOG_TICK * (P.guard + 5)))
-        v.rest(WEEK, START * math.exp(0.5 * LOG_TICK * (P.guard - 5)))
+            v.rest(WEEK, off(P.guard + 3))
+        v.rest(WEEK, off(P.guard - 3))
         with self.assertRaises(Refused):
             v.rest(WEEK + 1, START)
 
+    def test_a_rest_to_one_side_inside_the_guard_leaves_the_vault_next_to_nothing_ahead(self):
+        most = 0.0
+        for share in (0.1, 0.2, 0.5, 0.8, 0.9):
+            for n in (-P.guard + 1, P.guard - 1):
+                v = seated(quote=0.0, held=mix(share), rest=False)
+                v.rest(WEEK + 1, off(n))
+                for j in range(-60, 61):
+                    s = START * math.exp(j / 120)
+                    most = max(most, -gap(v.ref, v.book, s) / CAPITAL)
+        self.assertLess(most, 0.0006)
+
     def test_the_smallest_bond_a_bid_can_post_covers_the_rest_wherever_the_guard_allows_it(self):
         rng = random.Random(71)
-        closest = 1.0
         for _ in range(200):
-            held = mix(rng.choice((0.02, 0.3, 0.5, 0.7, 0.98)))
+            held = mix(rng.choice((0.1, 0.3, 0.5, 0.7, 0.9)))
             v = seated(bond=1.0001 * (1 + P.spare) * posted(), held=held, rest=False)
-            off = START * math.exp(0.5 * LOG_TICK * rng.uniform(-0.98, 0.98) * P.guard)
-            v.rest(WEEK + 1, off)
+            v.rest(WEEK + 1, off(rng.uniform(-0.98, 0.98) * P.guard))
             self.assertLessEqual(v.requirement(), v.bond)
-            closest = min(closest, 1 - v.requirement() / v.bond)
-        self.assertGreater(closest, 0.05)
 
 
 if __name__ == "__main__":

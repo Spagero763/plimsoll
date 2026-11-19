@@ -24,6 +24,10 @@ def rate(p, mark, quote):
     return cap(strike_from(p, 1.0 / (mark * mark), 0.0, mark, quote), 1.0, mark)
 
 
+def ticks(a, b):
+    return abs(math.log(a / b)) * 2 / LOG_TICK
+
+
 class Vault:
     def __init__(self, p, now, spot):
         self.p = p
@@ -57,14 +61,18 @@ class Vault:
         target = math.log(spot)
         return target + (self.smooth - target) * (self.p.twap / (self.p.twap + 1)) ** (t - self.time)
 
+    def read(self, spot):
+        """The pool price as the mark reads it: no further than the liquidity the vault
+        rested with, because past that the price moves for nothing."""
+        if self.span is None:
+            return spot
+        return min(max(spot, self.span[0]), self.span[1])
+
     def observe(self, now, spot):
-        """The first call in a block sees the price every earlier block ended on. It is read
-        no further than the liquidity the hook itself keeps in place, because past that the
-        price moves for nothing. The mark as it stood at a deadline is kept the first time a
-        later block is seen."""
+        """The first call in a block sees the price every earlier block ended on. The mark as
+        it stood at a deadline is kept the first time a later block is seen."""
         if now > self.time:
-            if self.span is not None:
-                spot = min(max(spot, self.span[0]), self.span[1])
+            spot = self.read(spot)
             if self.snap is None and now >= self.deadline:
                 self.snap = math.exp(self._smooth_at(self.deadline, spot))
             self.smooth = self._smooth_at(now, spot)
@@ -84,23 +92,19 @@ class Vault:
 
     # the close
 
+    def carry(self, quote, bond, mark):
+        """The most capital a bond will carry at a quote."""
+        return bond / (rate(self.p, mark, quote) + self.p.margin)
+
     def need(self, quote, capital, mark):
         """The bond a quote has to carry for this much capital. A seat is never bonded for
         less than a vault of the least size, so an empty vault cannot be held for nothing."""
         return (rate(self.p, mark, quote) + self.p.margin) * max(capital, self.p.least)
 
-    def room(self, quote, bond, most, mark):
-        """The most capital a bond and its stated limit will carry."""
-        return min(most, bond / (rate(self.p, mark, quote) + self.p.margin))
-
     def seatable(self, mark):
         """A line is only struck for a vault that can rest enough on both sides of the price.
-        One that has been run through to a single token waits without a seat. An empty vault
-        is judged on the first deposit waiting, whose proportions it will take."""
+        One that has been run through to a single token waits without a seat."""
         x, y = self.book.tokens(mark)
-        joining = self._joining(mark)
-        if self.supply == 0 and joining:
-            x, y = next(iter(joining.values()))
         worth = x * mark * mark + y
         if worth <= 0:
             return True
@@ -142,10 +146,11 @@ class Vault:
         self.closes.append((self.deadline, m, self.manager, self.quote, paid, kept, v, self.supply))
 
         fit = self.seatable(m)
-        stay = fit and self.manager is not None and self.standing is not None and self.room(self.standing, self.bond, self.most, m) >= max(v, p.least)
+        floor = max(v, p.least)
+        stay = fit and self.manager is not None and self.standing is not None and self.carry(self.standing, self.bond, m) >= floor
         rival = self.rival
-        take = fit and rival is not None and self.room(rival.quote, rival.bond, rival.most, m) >= max(v, p.least)
-        if take and not (stay and self.standing >= rival.quote):
+        take = fit and rival is not None and self.carry(rival.quote, rival.bond, m) >= floor
+        if take and not (stay and rival.quote < self.standing + p.step):
             self._vacate()
             self.manager, self.quote, self.bond, self.most = rival.who, rival.quote, rival.bond, rival.most
         else:
@@ -173,9 +178,9 @@ class Vault:
 
     def _join(self, v, m):
         """Deposits join in the vault's own proportions, so no price decides what a deposit
-        is worth against the vault. An empty vault takes the proportions of the first deposit
-        that joins. What does not fit the proportions, or the seat's capacity, goes back, and
-        so does a deposit whose owner did not accept the mark the close was struck at."""
+        is worth against the vault. An empty vault takes the proportions of a balanced range
+        at the mark. What does not fit the proportions, or the room the seat has left, goes
+        back, and so does a deposit whose owner did not accept the mark."""
         joining = self._joining(m)
         for who, (x, y, _, _) in self.queue.items():
             if who not in joining:
@@ -185,7 +190,8 @@ class Vault:
             return v
         hx, hy = self.book.tokens(m)
         if self.supply == 0:
-            hx, hy = next(iter(joining.values()))
+            even = strike(self.p, 1.0, m)
+            hx, hy = amounts(even.liq, even.sa, even.sb, m)
         base = hx * m * m + hy
         parts = {}
         for who, (x, y) in joining.items():
@@ -198,9 +204,9 @@ class Vault:
         total = sum(parts.values())
         share = 1.0
         if self.manager is not None and total > 0:
-            spare = self.room(self.quote, self.bond, self.most, m) - v
-            share = min(1.0, max(0.0, spare) / (total * base))
-        if base <= 0 or (self.supply == 0 and share * total * base <= DEAD):
+            room = min(self.most, self.carry(self.quote, self.bond, m)) / (1 + self.p.spare) - v
+            share = min(1.0, max(0.0, room) / (total * base))
+        if base <= 0 or total <= 0 or (self.supply == 0 and share * total * base <= DEAD):
             share = 0.0
         if self.supply == 0 and share > 0:
             minted = share * total * base
@@ -225,15 +231,23 @@ class Vault:
 
     # depositors
 
-    def commit(self, who, x, y, now, spot, band=(0.0, math.inf)):
+    def commit(self, who, x, y, now, spot, band):
         """Tokens wait here until the next close. The band is the range of marks the owner
-        will join at; struck outside it, the deposit goes back untouched."""
+        will join at: it has to hold the mark now and be narrow. Struck outside it, the
+        deposit goes back untouched. A full queue gives up its smallest entry to a larger."""
         self._enter(now, spot)
+        m = self.mark()
         if self.locked() or x < 0 or y < 0 or x + y <= 0:
             raise Refused("locked")
+        if not band[0] <= m <= band[1] or band[1] > band[0] * (1 + self.p.band):
+            raise Refused("band")
         if who not in self.queue and len(self.queue) >= self.p.queue:
-            raise Refused("full")
-        held = self.queue.setdefault(who, [0.0, 0.0, 0.0, math.inf])
+            worth = lambda e: e[0] * m * m + e[1]
+            least = min(self.queue, key=lambda w: worth(self.queue[w]))
+            if worth(self.queue[least]) >= x * m * m + y:
+                raise Refused("full")
+            self._pay(least, *self.queue.pop(least)[:2])
+        held = self.queue.setdefault(who, [0.0, 0.0, 0.0, 0.0])
         held[0] += x
         held[1] += y
         held[2], held[3] = band
@@ -280,12 +294,24 @@ class Vault:
 
     # the seat
 
+    def holds(self, who):
+        return self.manager is not None and who == self.manager
+
+    def stake(self, mark):
+        """What a bid has to carry: the vault's value, or the line where the vault is above
+        it, since the excess is set aside at the close. Fees paid into the vault do not
+        raise it."""
+        v = self.book.value(mark)
+        if self.ref is not None:
+            v = min(v, self.ref.value(mark))
+        return max(v, self.p.least)
+
     def bid(self, who, quote, bond, now, spot, most=math.inf):
         self._enter(now, spot)
         if self.locked() or who == self.manager or quote < 0:
             raise Refused("bid")
         m = self.mark()
-        if self.room(quote, bond, most, m) < (1 + self.p.spare) * max(self.book.value(m), self.p.least):
+        if self.carry(quote, bond, m) < (1 + self.p.spare) * self.stake(m):
             raise Refused("bond")
         if self.rival is not None:
             if quote < self.rival.quote + self.p.step:
@@ -301,25 +327,27 @@ class Vault:
 
     def requote(self, who, quote, now, spot):
         self._enter(now, spot)
-        if self.settled() or who != self.manager or self.standing is None or quote < self.standing:
+        if self.settled() or not self.holds(who) or self.standing is None or quote < self.standing:
             raise Refused("requote")
         self.standing = quote
 
     def resign(self, who, now, spot):
         self._enter(now, spot)
-        if self.settled() or who != self.manager:
+        if self.settled() or not self.holds(who):
             raise Refused("resign")
         self.standing = None
 
     def add_bond(self, who, amount, now, spot):
         self._enter(now, spot)
-        if self.locked() or who != self.manager or amount <= 0:
+        if self.locked() or not self.holds(who) or amount <= 0:
             raise Refused("bond")
         self.bond += amount
 
     def withdraw_bond(self, who, amount, now, spot):
+        """Down to the requirement and never below zero, and not before the vault has rested
+        in this epoch: until then the bond is what lets it rest."""
         self._enter(now, spot)
-        if self.locked() or who != self.manager or amount <= 0:
+        if self.locked() or not self.holds(who) or amount <= 0 or not self.rested:
             raise Refused("bond")
         if self.bond - amount < max(0.0, worst_gap(self.ref, self.book)):
             raise Refused("requirement")
@@ -336,7 +364,7 @@ class Vault:
 
     def reposition(self, who, lo, hi, now, spot, bound=(0.0, math.inf)):
         self._enter(now, spot)
-        if who != self.manager:
+        if not self.holds(who):
             raise Refused("seat")
         if self.locked():
             raise Refused("locked")
@@ -353,22 +381,32 @@ class Vault:
             raise Refused("requirement")
         self.book = new
 
-    def rest(self, now, spot):
-        """Once an epoch, after the close, anyone can put the vault to rest across the new
-        reference range, provided the pool price, read no further than the resting liquidity,
-        is close to the mark. What was set aside for the outgoing manager is paid out first.
-        A share of every position that lands becomes the floor. The manager cannot move the
-        book in a new epoch before this has run."""
+    def claim(self, now, spot):
+        """Pays out, in kind, whatever was set aside for managers at earlier closes."""
         self._enter(now, spot)
-        if self.rested:
+        if not self.cut:
+            raise Refused("nothing")
+        out = self.book.release(spot)
+        for who, part in self.cut.items():
+            self._pay(who, part * out[0], part * out[1])
+        self.cut = {}
+
+    def rest(self, now, spot):
+        """Once an epoch, after the close and outside the lock, anyone can put the vault to
+        rest across the new reference range, provided the pool price as the mark reads it is
+        close to the mark. If the pool price itself is not, it is sitting past the vault's
+        liquidity, where it costs nothing to put: then nothing is placed across the whole
+        range and each token rests on its own side of the mark. What was set aside is paid
+        out first. A share of every position that lands becomes the floor."""
+        self._enter(now, spot)
+        if self.rested or self.locked():
             raise Refused("rested")
         m = self.mark()
-        seen = spot if self.span is None else min(max(spot, self.span[0]), self.span[1])
-        if abs(math.log(seen / m)) * 2 / LOG_TICK > self.p.guard:
+        if ticks(self.read(spot), m) > self.p.guard:
             raise Refused("guard")
         new = self.book.copy()
         out = new.release(spot)
-        new.rest(self.frame.lo, self.frame.hi, spot, self.p.spacing, self.p.floor, m)
+        new.rest(self.frame.lo, self.frame.hi, spot, self.p.spacing, self.p.floor, m, ticks(spot, m) <= self.p.guard)
         if self.manager is not None and self.bond < worst_gap(self.ref, new):
             raise Refused("requirement")
         for who, part in self.cut.items():
@@ -378,9 +416,20 @@ class Vault:
         self.book = new
         self.base = new.copy()
         self.rested = True
-        legs = new.every()
-        if legs:
-            self.span = (min(leg.sa for leg in legs), max(leg.sb for leg in legs))
+        self.span = self.reach(m) or self.span
+
+    def reach(self, mark):
+        """Where the mark may be read: across the positions that hold a real share of what a
+        balanced vault would rest. A sliver of the scarce token stretched across the range
+        does not count: the price walks across it for nothing."""
+        even = strike(self.p, self.book.value(mark), mark).liq
+        held = {}
+        for leg in self.book.every():
+            held[(leg.sa, leg.sb)] = held.get((leg.sa, leg.sb), 0.0) + leg.liq
+        thick = [edge for edge, liq in held.items() if liq >= self.p.both * even]
+        if not thick or even <= 0:
+            return None
+        return min(sa for sa, _ in thick), max(sb for _, sb in thick)
 
     def poke(self, now, spot):
         self._enter(now, spot)

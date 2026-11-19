@@ -89,7 +89,7 @@ contract CustodyTest is Test, Deployers {
         _swap(true, -3e18);
         (uint256 had0, uint256 had1) = _held();
         (Placed[3] memory out, uint256 left0, uint256 left1) =
-            Placement.place(Tokens(400e18, 250e18, -2000, 1800, _price(), 0, 10));
+            Placement.place(Tokens(400e18, 250e18, -2000, 1800, _price(), 0, 10, true));
         (int256 net0, int256 net1, uint256 fees0, uint256 fees1) = holder.change(_adds(out));
 
         (uint256 has0, uint256 has1) = _held();
@@ -105,7 +105,7 @@ contract CustodyTest is Test, Deployers {
     }
 
     function test_feesComeBackWhenAPositionIsTouched() public {
-        (Placed[3] memory out,,) = Placement.place(Tokens(400e18, 400e18, -600, 600, _price(), 0, 10));
+        (Placed[3] memory out,,) = Placement.place(Tokens(400e18, 400e18, -600, 600, _price(), 0, 10, true));
         holder.change(_adds(out));
         _swap(true, -5e18);
         _swap(false, -5e18);
@@ -125,7 +125,7 @@ contract CustodyTest is Test, Deployers {
     }
 
     function test_movingARangeInOneUnlockMovesOnlyTheDifference() public {
-        (Placed[3] memory first,,) = Placement.place(Tokens(400e18, 400e18, -2000, 2000, _price(), 0, 10));
+        (Placed[3] memory first,,) = Placement.place(Tokens(400e18, 400e18, -2000, 2000, _price(), 0, 10, true));
         holder.change(_adds(first));
         (uint256 had0, uint256 had1) = _held();
 
@@ -157,7 +157,7 @@ contract CustodyTest is Test, Deployers {
         (, int24 tick,,) = manager.getSlot0(id);
         int24 lower = (tick - int24(bound(below, -200, 2000))) / 10 * 10;
         int24 upper = lower + int24(uint24(bound(width, 1, 300))) * 10;
-        _inAndOut(Tokens(amount0, amount1, lower, upper, _price(), 0, 10));
+        _inAndOut(Tokens(amount0, amount1, lower, upper, _price(), 0, 10, true));
     }
 
     function _inAndOut(Tokens memory t) internal {

@@ -19,13 +19,14 @@ class Params:
     ema: bool = True
     concentrate: bool = True
     lock: int = 3600
-    guard: int = 50
+    guard: int = 10
     margin: float = 0.0001
     step: float = 0.0001
     spare: float = 0.10
     least: float = 10_000.0
     floor: float = 0.10
-    both: float = 0.01
+    both: float = 0.05
+    band: float = 0.01
     queue: int = 32
 
 
@@ -158,12 +159,12 @@ def concentrate(p, ref, book, lo, hi, spot):
     manager may only concentrate: one range, no wider than the reference, with everything
     deployed. A token stays undeployed only where the reference range has no tick left on
     its side of the price. The floor is not the manager's to move and stays where it is."""
+    if p.concentrate and not admissible(p, ref, lo, hi, spot):
+        return None
     new = book.copy()
     new.move(lo, hi, spot, p.spacing)
     if not p.concentrate:
         return new
-    if not admissible(p, ref, lo, hi, spot):
-        return None
     dust = 1e-9 * new.value(spot)
     if new.x * spot * spot > dust and hi < ref.hi:
         return None

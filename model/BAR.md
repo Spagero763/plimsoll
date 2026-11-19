@@ -115,6 +115,20 @@ The rules changed as `SPEC.md` now has them. Written after the reviews and the t
 - J5. What a seat posts covers every inherited book and the move to rest within the guard, with the smallest margin of those listed in H4. Reported.
 - J6. Reported: how often the seat is empty because the vault holds too little of one token, in the half-year run.
 
+## K. After the fourth review
+
+One review of the rules of section J. It could not break the accounting: over 96,000 fuzzed calls and 11,302 closes the bond was never below the requirement, no close was short at the mark, and every token put in was accounted for. What it broke, each with a rule it tested or a one-line change:
+
+- The mark was read across every position, a sliver of fee dust included. In a vault left in one token the price walks across the sliver for nothing: 834 bps of the vault an epoch. Now the mark is read only across positions holding at least `both` of a balanced vault's liquidity, and `both` is 5%.
+- A rest with the pool price past the guard sized the position across the range at the mark and paid for it at the pool price: up to 54 bps. Now nothing is placed across the range then.
+- A deposit that named no band joined at whatever mark it was struck at: up to 8% of itself lost at a mark 17% away, 23% for a first deposit into an empty pool. No holder gained or lost. A band is now required, has to hold the mark, and is at most 1% wide.
+- A rest 50 ticks to one side left a lopsided vault up to 27 bps ahead of its line. The guard is now 10 ticks.
+- A rest could run inside the lock. A bid was tested on a vault value that fees could inflate. The capital a bid named was held against its own seat. Deposits filled a vault to exactly the room. A seat holder could withdraw to just under what the rest needed and hold the last manager's share. One unit of one token committed first made a new vault one-sided. A rival one part in a billion above the incumbent took the seat. Each is closed in `SPEC.md` and has a test.
+
+Left as found and stated in `SPEC.md`: in a lopsided vault the never-worth-more check refuses most attempts to re-centre a tight book (62 to 88 weeks in 100 in the review's runs, 3 to 13 bps a week). The alternative, testing liquidity next to the price, lets a manager follow the price but has no proof behind it.
+
+Restated from tests and reruns after these changes: J1 to J4 again (`tests/test_lifecycle.py`, `results/seat.md`, `results/vault.md`). Reported: how long a vault waits to rest at a guard of 10 ticks, and how often a close leaves it unseatable at 5%.
+
 ## C. Epoch length
 
 - C1. With a ±20% reference at the 5 bps tier, the settlement difference between marking at the pool's time-weighted price and at the true price is at most 5% of the reference range's fee income over the epoch at the median and 10% at the 95th percentile. Test 7 days first. If it fails, test 14 and ship the shortest that passes.

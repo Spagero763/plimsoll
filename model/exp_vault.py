@@ -35,13 +35,11 @@ def run(seed):
     path = gbm(seed, WEEKS * WEEK // DT, DT, 0.6)
     pool = path[0]
     v = Vault(p, 0, pool)
-    x, y = tokens(p, CAPITAL, pool)
-    for who, part in (("ann", 0.5), ("bob", 0.3), ("cat", 0.2)):
-        v.commit(who, part * x, part * y, 0, pool)
     v.bid("first", QUOTE, 0.2 * CAPITAL, 0, pool)
 
-    out = dict(events=0, breaches=0, short=0, exits=0, deposits=0, moves=0, refused=0, withdrawals=0, stranded=0, seats=0, vacant=0, closes=0, drift=[], identity=0.0)
+    out = dict(events=0, breaches=0, short=0, exits=0, deposits=0, moves=0, refused=0, withdrawals=0, stranded={}, held={}, waits=[], seats=0, vacant=0, closes=0, drift=[], identity=0.0)
     centre = pool
+    closed = 0
 
     def check():
         out["events"] += 1
@@ -72,11 +70,13 @@ def run(seed):
             check()
             _, m, _, _, paid, issued, value, after = v.closes[-1]
             out["closes"] += 1
+            out["held"][holder] = out["held"].get(holder, 0) + 1
             if v.manager is None and v.supply > 0 and not v.seatable(m):
-                out["stranded"] += 1
+                out["stranded"][holder] = out["stranded"].get(holder, 0) + 1
+            closed = t
             if holder is None:
                 out["vacant"] += 1
-            else:
+            elif supply > 0:
                 line = old.value(m)
                 if value < line * (1 - 1e-9):
                     out["short"] += 1
@@ -101,9 +101,21 @@ def run(seed):
                 out["refused"] += 1
                 centre = pool
 
+        if not v.rested and not v.locked() and attempt(v.rest, t, pool):
+            out["waits"].append(t - closed)
         if v.locked():
             continue
         left = v.deadline - p.lock - t
+        band = (v.mark() / 1.004, v.mark() * 1.004)
+        if left <= DT and v.supply == 0:
+            x, y = tokens(p, CAPITAL, v.mark())
+            for who, part in (("ann", 0.5), ("bob", 0.3), ("cat", 0.2)):
+                attempt(v.commit, who, part * x, part * y, t, pool, band)
+        elif left <= DT and rng.random() < 0.5:
+            hx, hy = v.book.tokens(v.mark())
+            part = rng.uniform(0.01, 0.1)
+            if attempt(v.commit, "dan", part * hx * rng.uniform(1, 2), part * hy * rng.uniform(1, 2), t, pool, band):
+                out["deposits"] += 1
         if v.manager is not None and left <= DT:
             m = v.mark()
             behind = max(0.0, v.ref.value(m) - v.book.value(m))
@@ -121,11 +133,6 @@ def run(seed):
             who = rng.choice(("ann", "bob", "cat", "dan"))
             if v.shares.get(who, 0.0) > 1.0 and attempt(v.exit, who, rng.uniform(0.05, 0.4) * v.shares[who], t, pool):
                 out["exits"] += 1
-        elif roll < 2 / 1500 and abs(math.log(pool / v.mark())) < 0.005:
-            hx, hy = v.book.tokens(pool)
-            part = rng.uniform(0.01, 0.1)
-            if attempt(v.commit, "dan", part * hx * rng.uniform(1, 2), part * hy * rng.uniform(1, 2), t, pool, (pool * 0.99, pool * 1.01)):
-                out["deposits"] += 1
         elif roll < 3 / 1500 and v.manager is not None:
             spare = v.bond - 1.5 * v.requirement()
             if spare > 0 and attempt(v.withdraw_bond, v.manager, 0.5 * spare, t, pool):
@@ -136,7 +143,9 @@ def run(seed):
 def main():
     with Pool() as pool:
         runs = pool.map(run, SEEDS, chunksize=1)
-    total = {key: sum(r[key] for r in runs) for key in runs[0] if key not in ("drift", "identity")}
+    total = {key: sum(r[key] for r in runs) for key in runs[0] if key not in ("drift", "identity", "stranded", "held", "waits")}
+    names = {"first": "a +-5% book, re-centred", "second": "a vault at rest", "third": "a vault at rest, later", None: "nobody"}
+    waits = sorted(w for r in runs for w in r["waits"])
     held = [d for r in runs for d in r["drift"]]
     drift = [d[1] for d in held]
     mean, se = statistics.fmean(drift), statistics.stdev(drift) / math.sqrt(len(drift))
@@ -147,13 +156,13 @@ def main():
         f"{len(runs)} seeds, {WEEKS} weekly epochs each, 60% volatility. A manager quoting {1e4 * QUOTE:.0f} bps a week runs a",
         f"+-{100 * WIDTH:.0f}% book and re-centres it; a second manager outbids and sits passive, then resigns; the vault",
         "stands empty-seated for a spell; a third manager takes it. Depositors come and go throughout and",
-        "the managers pull spare bond. A vault left holding too little of one token has no seat.",
+        "the managers pull spare bond. Deposits are committed just before each lock, in the vault's own",
+        "proportions. A vault left holding too little of one token has no seat.",
         "",
         "| | |",
         "|---|---|",
         f"| closes | {total['closes']:,} |",
         f"| closes with nobody in the seat | {total['vacant']:,} |",
-        f"| closes after which the vault held too little of one token to be seated | {total['stranded']:,} |",
         f"| changes of seat | {total['seats']:,} |",
         f"| exits | {total['exits']:,} |",
         f"| deposits | {total['deposits']:,} |",
@@ -164,6 +173,20 @@ def main():
         f"| events after which the bond was below the requirement | {total['breaches']:,} |",
         f"| closes short at the mark | {total['short']:,} |",
         f"| largest error in value per share against the line at a close, at the mark | {max(r['identity'] for r in runs):.1e} |",
+        "",
+        "The vault never swaps, so a book that is run through leaves it in one token, and a vault holding",
+        "too little of one token has no seat. How often a close left it that way, by what had the seat.",
+        "(In this script nobody bids for an empty seat until week 18, so the last row is long.)",
+        "",
+        "| the seat was held by | closes | left unseatable |",
+        "|---|---|---|",
+        *[
+            f"| {names[who]} | {sum(r['held'].get(who, 0) for r in runs):,} | {sum(r['stranded'].get(who, 0) for r in runs):,} |"
+            for who in ("first", "second", "third", None)
+        ],
+        "",
+        f"After a close the vault rests once the pool price is within {Params().guard} ticks of the mark. Someone tried every",
+        f"five minutes: the wait was {waits[len(waits) // 2] // 60:,} minutes at the median, {waits[int(0.95 * len(waits))] // 60:,} at the 95th percentile, {waits[-1] // 60:,} at most.",
         "",
         "Depositors who stay, at the true price at each close, against what the line promised them:",
         f"mean {1e4 * mean:.2f} bps per epoch, standard error {1e4 * se:.2f}, standard deviation {1e4 * statistics.stdev(drift):.1f}, over {len(drift):,} closes.",

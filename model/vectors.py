@@ -52,8 +52,9 @@ def placements():
         anchor = 0
         if rng.random() < 0.5:
             anchor = fixed.sqrt_price_at_tick(tick + rng.randrange(-60, 60)) + rng.randrange(0, 1 << 58)
-        slots, left0, left1 = fixed.place_slots(x, y, lo, hi, spot, 10, anchor)
-        fields = [x, y, lo, hi, spot, anchor]
+        across = rng.random() < 0.85
+        slots, left0, left1 = fixed.place_slots(x, y, lo, hi, spot, 10, anchor, across)
+        fields = [x, y, lo, hi, spot, anchor, int(across)]
         for liq, a, b in slots:
             fields += [liq, a, b]
         fields += [left0, left1]

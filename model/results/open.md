@@ -33,4 +33,4 @@ As inherited, largest: -26.80. Largest over the cap for its own tokens: 0.00.
 | 25 | -587.77 | -916.73 | -960.89 | 0 |
 | 50 | -366.76 | -888.57 | -960.47 | 0 |
 
-Smallest margin that covers the move to rest in every case of both kinds at a guard of 50 ticks: 1 bps.
+Smallest margin that covers the move to rest in every case of both kinds at a guard of 10 ticks: 1 bps.

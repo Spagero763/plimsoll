@@ -14,9 +14,9 @@ The vault never swaps. Every move is tokens taken out of positions and put back 
 
 The reference range is the aligned range `[mark / (1 + w), mark * (1 + w)]`. Tokens are at rest when they sit in it with no swap: as much liquidity across the whole range as both tokens allow, and whatever is left over single-sided, from the edge of the price's tick interval to the end of the range on its own side.
 
-`rest()` puts the vault at rest in the new reference range. Anyone can call it, once an epoch, after the close. It runs only while the pool price, as the mark reads it, is within `guard` ticks of the mark, and only if the bond covers the result.
+`rest()` puts the vault at rest in the new reference range. Anyone can call it, once an epoch, after the close and outside the lock. It runs only while the pool price, as the mark reads it, is within `guard` ticks of the mark, and only if the bond covers the result.
 
-The vault lands where its line was struck and not where the pool price happens to sit. The position across the whole range is the smaller of what the tokens allow at the pool price and at the mark, and each leftover keeps to its own side of both. Past the vault's own liquidity the pool price moves for nothing, and a vault placed around a price somebody parked there would be sold back to them.
+The vault lands where its line was struck and not where the pool price happens to sit. The position across the whole range is the smaller of what the tokens allow at the pool price and at the mark, and each leftover keeps to its own side of both. Past the vault's own liquidity the pool price moves for nothing, and a vault placed around a price somebody parked there would be sold back to them. So if the pool price itself is further from the mark than the guard, which it can only be out there, nothing is placed across the range at all: each token rests on its own side of the mark until the next rest.
 
 When the vault comes to rest, a share `floor` of each resting position is set apart. The manager cannot move it until the vault next rests.
 
@@ -30,7 +30,7 @@ The tick is taken from the price and not from the pool's stored tick, which diff
 
 Every vault call starts with the same update, so the hook always knows two prices that no transaction in the current block has touched: the mark, and the price the block opened on. The first update after a deadline also keeps the mark as it stood at the deadline, which it can compute exactly because the price it is folding in is the one that held across the deadline.
 
-The price is read no further than the liquidity the vault had when it last came to rest. A price past either end of that reads as the end. With a manager seated that liquidity spans the reference range, and neither the line nor any book the manager can hold has anything outside it: above its top everything is token1 and flat, and below its bottom everything is token0, where reading the end only ever charges the manager more.
+The price is read no further than the positions that held a real share of the vault when it last came to rest: at least `both` of what a balanced vault of the same value would rest. A sliver of the scarce token stretched across the range does not count, because the price walks across it for nothing. A price past either end reads as the end. With a manager seated that liquidity spans the reference range, and neither the line nor any book the manager can hold has anything outside it: above its top everything is token1 and flat, and below its bottom everything is token0, where reading the end only ever charges the manager more.
 
 ## Valuation
 
@@ -62,7 +62,7 @@ It is finite. Far above every range both sides are all token1 and the gap is fla
 
 A vault at rest needs the quote and nothing else. The most any book worth the same can need is what a book needs that turns into one token the moment the price leaves the mark. For a balanced vault at `q = 0` that is `(sqrt(1 + w) - 1) / 2` of capital, 4.77% at a half-width of 20%. For a vault all in token0 it is `sqrt(1 + w) - 1`, 9.5%, and that is the most for any tokens.
 
-`bond >= requirement` is checked after every event that can raise the requirement or lower the bond: taking the seat, a reposition, a rest, a bond withdrawal. Nothing else can. Fees only shrink the gap. An exit scales the line down with the book. A deposit joins in the vault's own proportions and only as far as the seat carries it. So the bond covers the gap at every price on every path, and a close is never short at the mark.
+`bond >= requirement` is checked after every event that can raise the requirement or lower the bond: taking the seat, a reposition, a rest, a bond withdrawal. No bond is withdrawn between a close and the rest that follows it. Nothing else can. Fees only shrink the gap. An exit scales the line down with the book. A deposit joins in the vault's own proportions and only as far as the seat carries it. So the bond covers the gap at every price on every path, and a close is never short at the mark.
 
 The requirement is computed from liquidity and ranges, so a book built at a pushed price is charged in full for the push unwinding.
 
@@ -90,8 +90,8 @@ A close is struck at a mark that trails the price, so each close is a little bet
 The first vault call after a deadline closes the epoch. So does `poke()`, which anyone can call. The close is accounting only. It is struck at the mark as it stood at the deadline, it touches no liquidity and it cannot fail. In order:
 
 1. Settle. If the vault is worth less than the line, the difference moves from the bond into the vault. If it is worth more, that share of every position, fee and idle balance is set aside for the manager and is no longer the vault's. It is paid out in kind when the vault next rests. Either way what is left is worth exactly the line.
-2. Seat. A seat posts, per unit of capital, the most any book could fall short of a line struck with its quote, plus `margin`. A quote is bonded if what it posts carries the vault as it now stands, and at least a vault of `least` size. A bonded rival takes the seat if its quote is above the incumbent's standing quote, or if the incumbent has resigned or is not bonded. Otherwise a bonded incumbent stays at its standing quote. Otherwise the seat is empty. Every bond that did not win is released.
-3. Deposits. Each deposit that accepts the mark joins in the vault's own proportions, and whatever of it does not fit them goes back. No price decides what a deposit is worth against the vault. An empty vault takes the proportions of the first deposit to join. With a manager seated deposits are taken, pro rata, only as far as the bond and the capital the bid named will carry.
+2. Seat. A seat posts, per unit of capital, the most any book could fall short of a line struck with its quote, plus `margin`. A quote is bonded if what it posts carries the vault as it now stands, and at least a vault of `least` size. A bonded rival takes the seat if its quote is at least `step` above the incumbent's standing quote, or if the incumbent has resigned or is not bonded. Otherwise a bonded incumbent stays at its standing quote. Otherwise the seat is empty. Every bond that did not win is released.
+3. Deposits. Each deposit that accepts the mark joins in the vault's own proportions, and whatever of it does not fit them goes back. No price decides what a deposit is worth against the vault. An empty vault takes the proportions of a balanced range at the mark. With a manager seated deposits are taken, pro rata, only as far as the bond and the capital the bid named will carry, less a tenth, so that a vault filled to its room still has its manager a week later.
 4. Strike. The new reference is struck at the same mark from the tokens the vault now holds, and the next deadline is one epoch after this one, or one epoch from now if the close ran more than a lock-length late.
 
 Whoever calls the close late leaves the fees earned in between with the outgoing manager, so a keeper should call it at the deadline.
@@ -102,17 +102,18 @@ With the seat empty no line applies, exits take their full slice, and all fees b
 
 ## The seat
 
-- A bid is a quote, a bond, and the most capital it will take. It is refused unless what it posts carries the vault as it stands with a tenth to spare. There is one standing rival, and it is displaced only by a quote at least `step` higher. A rival can add to its bond. A bid cannot be withdrawn. It wins or is released at the next close.
+- A bid is a quote, a bond, and the most capital it will take in deposits. It is refused unless what it posts carries the vault as it stands with a tenth to spare. Where the vault is above its line, what it has to carry is the line. There is one standing rival, and it is displaced only by a quote at least `step` higher. A rival can add to its bond. A bid cannot be withdrawn. It wins or is released at the next close.
 - What a bid has to carry is the line, which does not grow with fees paid into the vault, and does not depend on the book the incumbent is running.
 - The incumbent's standing quote for the next epoch starts at the current quote and can only be raised. The incumbent can resign, which stands until the close.
-- The bond can be topped up, and withdrawn down to the requirement and never below zero.
+- The bond can be topped up, and once the vault has rested, withdrawn down to the requirement and never below zero.
+- What was set aside for a manager at a close is paid at the next rest, or at any time by `claim()`.
 - A manager whose bond no longer carries the vault after paying loses the seat. Staying takes spare bond.
 
 ## Deposits and exits
 
 Shares are a pro rata claim on every position, fee and idle balance. The first deposit leaves 1,000 shares with nobody, so value paid into the vault cannot make one share swallow a later deposit.
 
-Deposits are committed outside the lock with the range of marks the owner will join at, can be cancelled outside the lock, and join at the next close. The queue is bounded.
+Deposits are committed outside the lock with the range of marks the owner will join at, can be cancelled outside the lock, and join at the next close. The range has to hold the mark when the deposit is committed and be no wider than `band`. A deposit joins in the vault's proportions at the mark, so it gives the holders nothing to lose, and the band is what keeps the depositor from paying for a mark that has moved. The queue is bounded, and when it is full a larger deposit takes the place of the smallest.
 
 Exits are always open and in kind. An exit of a fraction `f` of the shares takes `f * k` of every position, the floor included, and of every fee and idle balance, and the line is scaled by `1 - f`:
 
@@ -130,8 +131,12 @@ The mark trails the price, so at the true price a close can sit below the line, 
 
 The vault does not chase the price. A book that is run through leaves it in one token, and it then waits, with no seat, for the price to come back.
 
+The manager is held to what the vault was worth as it came to rest, not to how much liquidity it provides. In a vault that holds much more of one token than the other, a tight book that has traded into the scarce one can be refused a move back around the price. That costs such a manager a few bps a week and is the price of a condition that cannot be gamed.
+
+A new pool has no price but the one somebody sets. The first deposits should be made with the pool, by whoever creates it.
+
 The quote is set by whoever bids. With nobody bidding against it, a seat at a quote of zero keeps the fees the holders of an empty-seat vault would have had.
 
 ## Parameters
 
-Fee tier 0.05%, tick spacing 10. Reference half-width 20%. Epoch 7 days. `tau` 900 seconds. Lock 3,600 seconds. Guard 50 ticks. Floor 10%. `both` 1%. Margin 1 bp of capital. Bid step 1 bp. Spare on a bid 10%. Queue 32. `least` is set per vault.
+Fee tier 0.05%, tick spacing 10. Reference half-width 20%. Epoch 7 days. `tau` 900 seconds. Lock 3,600 seconds. Guard 10 ticks. Floor 10%. `both` 5%. Band 1% in sqrt price. Margin 1 bp of capital. Bid step 1 bp. Spare on a bid and on deposits 10%. Queue 32. `least` is set per vault.

@@ -37,9 +37,14 @@ Every line of `BAR.md`, in the order it was registered, with where the result is
 | J1 | Each finding of the third review that takes money is closed, and is open with its rule taken away; no run of accepted moves gets ahead except by fees | pass | `test_lifecycle.py` |
 | J2 | G1 again | pass: 0 of 30,090 | `seat.md` |
 | J3 | H2 again | pass: a resting vault breaks even at 31.2 bps a week and every other accepted book loses at a quote of zero, the least-liquidity book included | `seat.md` |
-| J4 | H6 again, as worded | pass on all three: 8,595 events, 1,248 closes, drift -0.12 bps with a standard error of 0.16 | `vault.md` |
-| J5 | What a seat posts covers every inherited book and the guarded move to rest | pass with the smallest margin listed, 1 bp: over 40,000 cases the closest was 3.7% of capital to spare | `open.md` |
-| J6 | How often the vault holds too little of one token to be seated | reported: after 96 of 1,248 closes in the half-year run | `vault.md` |
+| J4 | H6 again, as worded | passed on all three under the rules of section J; run again under section K below | `vault.md` |
+| J5 | What a seat posts covers every inherited book and the guarded move to rest | pass with the smallest margin listed, 1 bp, over 40,000 cases. The fourth review found seatable vaults where the room to spare is 27 bps, not the 3.7% of capital this run showed | `open.md` |
+| J6 | How often the vault holds too little of one token to be seated | reported under section K below | `vault.md` |
+| K | Each finding of the fourth review that takes money or locks funds is closed | pass: a test for each, and for the first two a test that shows the loss with the rule taken away | `test_lifecycle.py` |
+| K | Random calls against the vault | pass: 18,000 calls on 60 seeds with the price moving, bond never below the requirement and no close short; 18,000 with it still, every token accounted for after every call | `test_fuzz.py` |
+| K | H6 again, as worded | pass on all three: 8,194 events, 1,248 closes, drift -0.04 bps with a standard error of 0.23 | `vault.md` |
+| K | How long a vault waits to rest at a guard of 10 ticks, tried every five minutes | reported: 20 minutes at the median, 70 at the 95th percentile, 215 at most | `vault.md` |
+| K | How often a close leaves the vault unseatable at 5% | reported: 11% of closes under a +-5% book that re-centres, 4.5% to 8% under a vault at rest | `vault.md` |
 
 ## What failed and what was done about it
 

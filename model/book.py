@@ -122,17 +122,20 @@ class Book:
             self.y += y + leg.f1
         self.legs = []
 
-    def deploy(self, lo, hi, spot, spacing, anchor=None):
+    def deploy(self, lo, hi, spot, spacing, anchor=None, across=True):
         """Place undeployed tokens in [lo, hi] with no swap. Whatever is left over goes
         single-sided on its own side of spot, inside the same range. With an anchor, which is
         the mark, the vault lands where its line was struck and not where the pool price
         happens to sit: the position across the whole range is no larger than the tokens
-        would allow at the anchor, and each leftover keeps to its own side of both prices."""
+        would allow at the anchor, and each leftover keeps to its own side of both prices.
+        With across unset nothing is placed over the whole range at all."""
         sa, sb = sqrt_at(lo), sqrt_at(hi)
         dust = DUST * (self.x * spot * spot + self.y)
         liq = liquidity_for(self.x, self.y, sa, sb, spot)
         if anchor is not None:
             liq = min(liq, liquidity_for(self.x, self.y, sa, sb, anchor))
+        if not across:
+            liq = 0.0
         if liq > 0:
             x, y = amounts(liq, sa, sb, spot)
             self.x = max(self.x - x, 0.0)
@@ -154,13 +157,13 @@ class Book:
         self.withdraw(spot)
         self.deploy(lo, hi, spot, spacing)
 
-    def rest(self, lo, hi, spot, spacing, share, anchor=None):
+    def rest(self, lo, hi, spot, spacing, share, anchor=None, across=True):
         """Everything, the old floor included, into [lo, hi] with no swap. The given share of
         each position that lands becomes the new floor, which the manager cannot move."""
         self.legs = self.fixed + self.legs
         self.fixed = []
         self.withdraw(spot)
-        self.deploy(lo, hi, spot, spacing, anchor)
+        self.deploy(lo, hi, spot, spacing, anchor, across)
         if share > 0:
             self.fixed = [leg.part(share) for leg in self.legs]
 

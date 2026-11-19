@@ -20,6 +20,7 @@ contract PlacementTest is Test {
         int256 upper;
         uint256 sqrtPrice;
         uint256 anchor;
+        bool across;
         Slot[3] slots;
         uint256 left0;
         uint256 left1;
@@ -32,7 +33,7 @@ contract PlacementTest is Test {
         for (uint256 i; i < cases.length; ++i) {
             Case memory c = cases[i];
             (Placed[3] memory out, uint256 left0, uint256 left1) = Placement.place(
-                Tokens(c.amount0, c.amount1, int24(c.lower), int24(c.upper), uint160(c.sqrtPrice), uint160(c.anchor), 10)
+                Tokens(c.amount0, c.amount1, int24(c.lower), int24(c.upper), uint160(c.sqrtPrice), uint160(c.anchor), 10, c.across)
             );
             for (uint256 j; j < 3; ++j) {
                 assertEq(out[j].liquidity, c.slots[j].liquidity);
@@ -63,7 +64,7 @@ contract PlacementTest is Test {
         int24 upper = lower + int24(uint24(bound(s.width, 1, 400))) * 10;
         uint160 anchor = s.anchored ? TickMath.getSqrtPriceAtTick(tick + s.away) : 0;
         (Placed[3] memory out, uint256 left0, uint256 left1) =
-            Placement.place(Tokens(s.amount0, s.amount1, lower, upper, sqrtPrice, anchor, 10));
+            Placement.place(Tokens(s.amount0, s.amount1, lower, upper, sqrtPrice, anchor, 10, s.away % 5 != 0));
         for (uint256 j; j < 3; ++j) {
             if (out[j].liquidity == 0) continue;
             assertGe(out[j].lower, lower);
@@ -99,7 +100,7 @@ contract PlacementTest is Test {
         uint160 sqrtPrice = TickMath.getSqrtPriceAtTick(tick) + 1;
         int24 lower = (tick - 2000) / 10 * 10;
         int24 upper = lower + int24(uint24(bound(width, 1, 400))) * 10;
-        (Placed[3] memory out,,) = Placement.place(Tokens(amount0, amount1, lower, upper, sqrtPrice, 0, 10));
+        (Placed[3] memory out,,) = Placement.place(Tokens(amount0, amount1, lower, upper, sqrtPrice, 0, 10, true));
         if (out[1].liquidity != 0) assertGt(TickMath.getSqrtPriceAtTick(out[1].lower), sqrtPrice);
         if (out[2].liquidity != 0) assertLe(TickMath.getSqrtPriceAtTick(out[2].upper), sqrtPrice);
     }
