@@ -75,7 +75,7 @@ Every rule was written in the spec and built in a Python model before it was wri
 | Seven invariants, on two pools | `test/PlimsollVault.invariant.t.sol` | every token accounted for to the unit, pool liquidity equal to the books, the bond covering the book at every price after every call, exits and `poke()` never reverting, no exit leaving a remaining share backed by less. One pool is two 18-decimal tokens at a price of one; the other is sized like ether against a 6-decimal dollar |
 | The contracts against the model | `model/scenarios.py`, `test/PlimsollReplay.t.sol` | 116 steps: two whole-vault scenarios, each run on both pools, 22 of the steps calls the vault must refuse. The contract lands within 11 parts in a million of the model at every step |
 | Unichain's own pool manager | `test/PlimsollFork.t.sol` | a whole epoch with native ETH and USDC, opened at the live pool's price |
-| One rule broken at a time | `script/mutate.py` | 60 mutants |
+| One rule broken at a time | `script/mutate.py` | 60 mutants, 59 caught by a test. The survivor removes the bond check inside `rest()`, which nothing can reach: a seat is kept or taken only with a bond that already covers any book of the vault |
 
 ```sh
 forge test                                                        # everything but the fork
