@@ -1,39 +1,36 @@
-# The bond a seat carries at an open
+# What a seat posts against what an open can need
 
-The line is the vault's own tokens at rest, struck at the mark. To take or keep the seat a bond
-has to cover the book as it stands and the same tokens at rest, which need the quote on the top
-of the line. The move to rest then runs with the pool price off the mark by up to the guard, so
-the vault does not land exactly on the line. The margin is there to cover the difference.
-20,000 cases of each kind, quotes of 0, 30 and 100 bps.
+A seat posts the most any book could fall short of a line struck with its quote, whatever tokens
+the vault holds: 9.6% of capital at a quote of zero. The book it inherits cannot need more than
+that. The move to rest then runs with the pool price off the mark by up to the guard, and could.
+The margin is there for that. 20,000 cases of each kind, quotes of 0, 30 and 100 bps. Figures
+are the requirement over what the seat posts, in bps of capital, so a negative figure is room to
+spare.
 
-## Vaults that were at rest through the close
+## Vaults at rest in an earlier range
 
 Any mix of the two tokens, at rest in a reference range struck up to 12% away, with fees owed and
 deposits waiting.
 
-Bond to take the seat: median 0.89% of capital, 95th percentile 2.31%, largest 3.51%.
-Requirement after the move to rest, over what the tokens need at rest, in bps of capital:
+As inherited, largest: -711.35.
 
-| guard, ticks | largest | 99.9th percentile | median | cases over 1% of capital |
+| after the move to rest, guard in ticks | largest | 99.9th percentile | median | cases over what the seat posts |
 |---|---|---|---|---|
-| 10 | 5.18 | 4.15 | 0.00 | 0 |
-| 25 | 12.23 | 10.43 | 0.00 | 0 |
-| 50 | 24.71 | 19.98 | 0.00 | 0 |
+| 10 | -952.16 | -953.51 | -961.13 | 0 |
+| 25 | -946.94 | -948.57 | -961.09 | 0 |
+| 50 | -934.17 | -939.38 | -960.81 | 0 |
 
 ## Books carried across the close as a manager left them
 
 One or two positions anywhere within 25% of the mark at half-widths from 0.15% to 20%, books held
 in one token, with and without fees and deposits.
 
-Bond to take the seat: median 0.32% of capital, 95th percentile 1.36%, largest 9.93%.
-Largest requirement of a book as found, over the cap for its tokens: 0.00 bps of capital.
-Requirement after the move to rest, over what the tokens need at rest, in bps of capital:
+As inherited, largest: -26.80. Largest over the cap for its own tokens: 0.00.
 
-| guard, ticks | largest | 99.9th percentile | median | cases over 1% of capital |
+| after the move to rest, guard in ticks | largest | 99.9th percentile | median | cases over what the seat posts |
 |---|---|---|---|---|
-| 10 | 133.80 | 15.20 | 0.00 | 1 |
-| 25 | 374.15 | 41.01 | 0.00 | 4 |
-| 50 | 593.30 | 74.14 | 0.00 | 11 |
+| 10 | -828.13 | -945.87 | -961.05 | 0 |
+| 25 | -587.77 | -916.73 | -960.89 | 0 |
+| 50 | -366.76 | -888.57 | -960.47 | 0 |
 
-H4 as first written, margins of 1 to 10 bps at a guard of 50 ticks: none passes.
-I3. Shipped: guard 50 ticks, margin 25 bps.
+Smallest margin that covers the move to rest in every case of both kinds at a guard of 50 ticks: 1 bps.

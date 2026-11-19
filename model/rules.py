@@ -20,11 +20,13 @@ class Params:
     concentrate: bool = True
     lock: int = 3600
     guard: int = 50
-    margin: float = 0.0025
+    margin: float = 0.0001
     step: float = 0.0001
     spare: float = 0.10
     least: float = 10_000.0
     floor: float = 0.10
+    both: float = 0.01
+    queue: int = 32
 
 
 class Reference:

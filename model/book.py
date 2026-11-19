@@ -15,13 +15,27 @@ class Leg:
         self.f0 = 0.0
         self.f1 = 0.0
 
+    def part(self, share):
+        """A share of this position and of the fees owed on it, split off."""
+        out = Leg(share * self.liq, self.lo, self.hi)
+        out.f0, out.f1 = share * self.f0, share * self.f1
+        self.liq -= out.liq
+        self.f0 -= out.f0
+        self.f1 -= out.f1
+        return out
+
 
 class Book:
-    """What the vault holds: positions, fees owed on them, and undeployed tokens."""
+    """What the vault holds: the floor, the positions the manager placed, fees owed on them,
+    and undeployed tokens. Whatever has been set aside for an outgoing manager sits in the
+    same pool but is no longer the vault's and is counted in nothing."""
 
     def __init__(self, x=0.0, y=0.0):
         self.legs = []
         self.fixed = []
+        self.aside = []
+        self.aside_x = 0.0
+        self.aside_y = 0.0
         self.x = x
         self.y = y
         self.earned0 = 0.0
@@ -34,7 +48,8 @@ class Book:
     def copy(self):
         b = Book(self.x, self.y)
         b.earned0, b.earned1 = self.earned0, self.earned1
-        for source, target in ((self.fixed, b.fixed), (self.legs, b.legs)):
+        b.aside_x, b.aside_y = self.aside_x, self.aside_y
+        for source, target in ((self.fixed, b.fixed), (self.legs, b.legs), (self.aside, b.aside)):
             for leg in source:
                 c = Leg(leg.liq, leg.lo, leg.hi)
                 c.f0, c.f1 = leg.f0, leg.f1
@@ -49,19 +64,22 @@ class Book:
         share = 1.0
         if others is not None:
             mid = 0.5 * (s0 + s1)
-            mine = sum(leg.liq for leg in self.every() if leg.sa <= mid <= leg.sb)
+            mine = sum(leg.liq for leg in self.every() + self.aside if leg.sa <= mid <= leg.sb)
             share = others / (others + mine) if mine else 1.0
-        for leg in self.every():
+        for leg in self.every() + self.aside:
             a = min(max(s0, leg.sa), leg.sb)
             b = min(max(s1, leg.sa), leg.sb)
+            mine = leg not in self.aside
             if b > a:
                 f = share * k * leg.liq * (b - a)
                 leg.f1 += f
-                self.earned1 += f
+                if mine:
+                    self.earned1 += f
             elif b < a:
                 f = share * k * leg.liq * (1 / b - 1 / a)
                 leg.f0 += f
-                self.earned0 += f
+                if mine:
+                    self.earned0 += f
 
     def value(self, s):
         v = self.x * s * s + self.y
@@ -105,13 +123,16 @@ class Book:
         self.legs = []
 
     def deploy(self, lo, hi, spot, spacing, anchor=None):
-        """Place undeployed tokens in [lo, hi] with no swap. Whatever one token is left over
-        goes single-sided on its own side of spot, inside the same range. With an anchor the
-        one-sided position also keeps to its own side of that price, so a vault coming to
-        rest lands where its line was struck and not where the pool price happens to sit."""
+        """Place undeployed tokens in [lo, hi] with no swap. Whatever is left over goes
+        single-sided on its own side of spot, inside the same range. With an anchor, which is
+        the mark, the vault lands where its line was struck and not where the pool price
+        happens to sit: the position across the whole range is no larger than the tokens
+        would allow at the anchor, and each leftover keeps to its own side of both prices."""
         sa, sb = sqrt_at(lo), sqrt_at(hi)
         dust = DUST * (self.x * spot * spot + self.y)
         liq = liquidity_for(self.x, self.y, sa, sb, spot)
+        if anchor is not None:
+            liq = min(liq, liquidity_for(self.x, self.y, sa, sb, anchor))
         if liq > 0:
             x, y = amounts(liq, sa, sb, spot)
             self.x = max(self.x - x, 0.0)
@@ -141,6 +162,39 @@ class Book:
         self.withdraw(spot)
         self.deploy(lo, hi, spot, spacing, anchor)
         if share > 0:
-            for leg in self.legs:
-                self.fixed.append(Leg(share * leg.liq, leg.lo, leg.hi))
-                leg.liq *= 1 - share
+            self.fixed = [leg.part(share) for leg in self.legs]
+
+    def cut(self, share):
+        """Set a share of everything aside. It stays where it is until it is paid out."""
+        for leg in self.every():
+            self.aside.append(leg.part(share))
+        self.aside_x += share * self.x
+        self.aside_y += share * self.y
+        self.x *= 1 - share
+        self.y *= 1 - share
+
+    def release(self, spot):
+        """Close what was set aside and hand back the tokens."""
+        x, y = self.aside_x, self.aside_y
+        for leg in self.aside:
+            ax, ay = amounts(leg.liq, leg.sa, leg.sb, spot)
+            x += ax + leg.f0
+            y += ay + leg.f1
+        self.aside, self.aside_x, self.aside_y = [], 0.0, 0.0
+        return x, y
+
+    def aside_value(self, s):
+        v = self.aside_x * s * s + self.aside_y
+        for leg in self.aside:
+            v += value(leg.liq, leg.sa, leg.sb, s) + leg.f0 * s * s + leg.f1
+        return v
+
+    def scale(self, k):
+        for leg in self.every():
+            leg.liq *= k
+            leg.f0 *= k
+            leg.f1 *= k
+        self.x *= k
+        self.y *= k
+        self.earned0 *= k
+        self.earned1 *= k

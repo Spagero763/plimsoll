@@ -10,7 +10,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from book import Book, Leg
-from clmath import LOG_TICK, amounts, interval, range_around
+from clmath import amounts, interval, range_around
 from paths import START
 from policies import fit
 from rules import MAX_SQRT, Params, cap, concentrate, gap, strike, strike_from, worst_gap
@@ -100,7 +100,7 @@ class Line(unittest.TestCase):
             self.assertAlmostEqual(book.value(spot), CAPITAL, delta=1e-6)
         self.assertGreater(accepted, 300)
 
-    def test_no_book_worth_the_same_can_need_more_than_the_cap(self):
+    def test_no_book_worth_the_same_can_need_more_than_the_cap_for_its_tokens(self):
         rng = random.Random(42)
         tight = 0.0
         for _ in range(2000):
@@ -195,54 +195,6 @@ class Floor(unittest.TestCase):
         self.assertLess(v.requirement(), 1e-6 * CAPITAL)
 
 
-class Rest(unittest.TestCase):
-    def tight(self, width=0.005):
-        v = seated(*balanced())
-        v.reposition("mgr", *fit(v.ref, *range_around(START, width, P.spacing), START, P.spacing), WEEK + 60, START)
-        return v
-
-    def at_rest(self, v):
-        return QUOTE / (1 + QUOTE) * v.ref.value(MAX_SQRT)
-
-    def test_inside_the_lock_anyone_can_bring_the_vault_back_to_rest(self):
-        v = self.tight()
-        self.assertGreater(v.requirement(), 0.03 * CAPITAL)
-        with self.assertRaises(Refused):
-            v.rest(2 * WEEK - P.lock - 60, START)
-        v.rest(2 * WEEK - P.lock + 60, START)
-        self.assertEqual({(leg.lo, leg.hi) for leg in v.book.every()}, {(v.frame.lo, v.frame.hi)})
-        self.assertAlmostEqual(v.requirement(), self.at_rest(v), delta=1e-6 * CAPITAL)
-        with self.assertRaises(Refused):
-            v.rest(2 * WEEK - P.lock + 120, START)
-
-    def test_a_vault_at_rest_through_the_close_lands_on_its_new_line(self):
-        rng = random.Random(51)
-        worst = 0.0
-        for _ in range(60):
-            v = self.tight(rng.choice((0.003, 0.02)))
-            end = START * math.exp(rng.uniform(-0.06, 0.06))
-            v.book.accrue(START, end, K)
-            hold(v, WEEK + 300, 2 * WEEK - P.lock, end)
-            v.rest(2 * WEEK - P.lock + 60, end)
-            hold(v, 2 * WEEK - P.lock + 300, 2 * WEEK, end)
-            v.observe(2 * WEEK + 1, end)
-            v._close()
-            off = end * math.exp(0.5 * LOG_TICK * rng.uniform(-0.9, 0.9) * P.guard)
-            v.rest(2 * WEEK + 2, off)
-            worst = max(worst, (v.requirement() - self.at_rest(v)) / CAPITAL)
-        self.assertLess(worst, P.margin)
-
-    def test_a_tight_book_carried_across_the_close_can_need_far_more_to_rest(self):
-        v = self.tight(0.003)
-        hold(v, WEEK + 300, 2 * WEEK, START)
-        v.observe(2 * WEEK + 1, START)
-        v._close()
-        off = START * math.exp(0.5 * LOG_TICK * 0.9 * P.guard)
-        new = v.book.copy()
-        new.rest(v.frame.lo, v.frame.hi, off, P.spacing, P.floor)
-        self.assertGreater(worst_gap(v.ref, new), self.at_rest(v) + 0.01 * CAPITAL)
-
-
 class Reach(unittest.TestCase):
     def test_with_both_tokens_at_rest_the_mark_is_read_across_the_reference_range(self):
         v = seated(*balanced())
@@ -256,39 +208,38 @@ class Reach(unittest.TestCase):
         hold(v, WEEK + 4 * 3600 + 300, WEEK + 8 * 3600, START / 3)
         self.assertGreaterEqual(v.mark(), v.frame.sa)
 
-    def test_a_vault_in_one_token_reads_the_mark_only_across_its_own_position(self):
+    def test_a_vault_in_one_token_has_no_seat_and_reads_the_mark_only_across_its_own_position(self):
         v = seated(*mix(0.0))
+        self.assertIsNone(v.manager)
         wall = v.book.fixed[0]
         self.assertEqual(len(v.book.fixed), 1)
         self.assertEqual(v.span, (wall.sa, wall.sb))
         self.assertLess(wall.sb, START * 1.0006)
 
-    def test_a_price_parked_where_the_vault_has_nothing_moves_no_settlement(self):
+    def test_a_price_parked_where_the_vault_has_nothing_does_not_move_where_it_next_rests(self):
         honest, pushed = seated(*mix(0.0)), seated(*mix(0.0))
         hold(honest, WEEK + 300, 2 * WEEK - 300, START)
         hold(pushed, WEEK + 300, 2 * WEEK - 300, START * math.sqrt(1.19))
         honest.poke(2 * WEEK, START)
         pushed.poke(2 * WEEK, START * math.sqrt(1.19))
-        a, b = honest.closes[-1], pushed.closes[-1]
-        self.assertAlmostEqual(a[4], b[4], delta=1e-6)
-        self.assertAlmostEqual(a[4], QUOTE * CAPITAL, delta=1e-6)
-        self.assertAlmostEqual(a[6], b[6], delta=1e-6)
+        self.assertAlmostEqual(honest.closes[-1][1], pushed.closes[-1][1], delta=1e-3 * START)
+        self.assertEqual((honest.frame.lo, honest.frame.hi), (pushed.frame.lo, pushed.frame.hi))
+        self.assertAlmostEqual(pushed.book.value(START), honest.book.value(START), delta=1e-6 * CAPITAL)
 
-    def test_without_the_limit_the_same_parked_price_would_strike_the_next_line_far_away(self):
+    def test_without_the_limit_the_same_parked_price_would_strike_the_next_range_far_away(self):
         v = seated(*mix(0.0))
         v.span = None
         hold(v, WEEK + 300, 2 * WEEK - 300, START * math.sqrt(1.19))
         v.poke(2 * WEEK, START * math.sqrt(1.19))
         self.assertGreater(v.closes[-1][1], START * 1.08)
 
-    def test_a_vault_all_in_the_volatile_token_is_settled_no_lower_than_its_position(self):
+    def test_a_vault_all_in_the_volatile_token_reads_no_lower_than_its_position(self):
         v = seated(*mix(1.0))
         wall = v.book.fixed[0]
         self.assertEqual(v.span, (wall.sa, wall.sb))
         hold(v, WEEK + 300, 2 * WEEK - 300, START * 0.8)
         v.poke(2 * WEEK, START * 0.8)
         self.assertGreaterEqual(v.closes[-1][1], wall.sa * (1 - 1e-12))
-        self.assertGreater(v.closes[-1][4], 0.99 * QUOTE * CAPITAL)
 
 
 if __name__ == "__main__":

@@ -93,6 +93,26 @@ I3 was first run before a resting vault's one-sided position was tied to the mar
 
 I5 passed its two safety lines and failed the drift line in the other direction from the first run: depositors ended 1.66 bps above the line at the true price, standard error 0.53. With the price inside the resting liquidity they are on the line (-0.16 and 0.20 bps, standard errors 0.25 and 0.12). The surplus is all in the closes struck with the price past the resting liquidity, where the mark reads the end of it and the manager is charged at that end. The line stays failed as worded.
 
+## J. After the third review
+
+Two independent reviews of the rules in section I, one of the line, the floor and the mark, one of the vault's lifecycle. With one fix, a bond that could be withdrawn below zero, neither could put the bond below the requirement or a close short at the mark, in 62,409 fuzzed calls and 1,116 closes. They reproduced the push costs of A2 in the pool engine. What they broke:
+
+- A vault coming to rest was placed at the pool price after its guard had been checked on the price as the mark reads it. Past a one-sided vault's liquidity the pool price moves for nothing: 454 bps of the vault in one transaction.
+- Deposits were valued at the mark. A deposit of the scarce token at a pushed mark took 17 to 43 bps of the vault with an arbitrageur every block and 213 to 461 every twelve. A first deposit into an empty pool could lose 8% to 91%.
+- A reposition into the whole reference range, once the price was inside the line's one-sided position, was ahead of the line at every price with no bond: 15 to 25 bps a week over a resting vault at 60% volatility with 26 to 60% less liquidity. H1, H2 and I1 held only for a vault in balance.
+- The seat contest cost the incumbent nothing: a tight book in the last block before the lock, or fees washed into the vault inside it, raised what a challenger had to cover after bids had frozen.
+- The rest inside the lock let the manager pin the mark, 5 to 14 bps a close.
+- A one-sided vault cannot follow the price. No rule fixes that in a vault that never swaps.
+
+The rules changed as `SPEC.md` now has them. Written after the reviews and the tests in `tests/test_lifecycle.py`, and before any experiment was rerun under them:
+
+- J1. Restated from tests: each finding above that takes money is closed, and each is shown open with the rule taken away. No run of accepted repositions gets ahead of the vault as it came to rest except by the fees it has earned, over 300 random runs of six moves from vaults of five mixes.
+- J2. G1 again: no epoch short at the mark in `results/seat.md`.
+- J3. H2 again: in the arbitrage-only worlds no accepted book has a higher break-even quote than a resting vault by more than its own standard error.
+- J4. H6 again, as worded, in `results/vault.md`.
+- J5. What a seat posts covers every inherited book and the move to rest within the guard, with the smallest margin of those listed in H4. Reported.
+- J6. Reported: how often the seat is empty because the vault holds too little of one token, in the half-year run.
+
 ## C. Epoch length
 
 - C1. With a ±20% reference at the 5 bps tier, the settlement difference between marking at the pool's time-weighted price and at the true price is at most 5% of the reference range's fee income over the epoch at the median and 10% at the 95th percentile. Test 7 days first. If it fails, test 14 and ship the shortest that passes.

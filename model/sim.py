@@ -28,6 +28,7 @@ class Vault:
         self.ref = strike(p, capital, mark, quote)
         if p.concentrate:
             self.book.rest(opening.lo, opening.hi, spot, p.spacing, p.floor)
+        rested = self.book.copy()
         want = policy.open(spot, p, self.ref)
         if want:
             self.book = concentrate(p, self.ref, self.book, *want, spot)
@@ -35,14 +36,25 @@ class Vault:
             self.book = None
         if self.book is None:
             raise Refused(policy.name)
+        self.rested = rested
         self.bond = bond_factor * worst_gap(self.ref, self.book)
         self.credit = Credit(p, self.ref, spot)
         self.moves = self.rejected = 0
+
+    def ahead(self, trial):
+        """Whether a move would leave the vault worth more, at some price, than it was as it
+        came to rest plus the fees it has earned since."""
+        top = self.rested.copy()
+        top.x += self.book.earned0
+        top.y += self.book.earned1
+        return worst_gap(trial, top) > 1e-9 * trial.value(1.0)
 
     def step(self, spot, mark, trade_at=None):
         want = self.policy.target(self.book, spot, self.p, self.ref)
         if want:
             trial = concentrate(self.p, self.ref, self.book, *want, trade_at or spot)
+            if trial is not None and self.p.concentrate and self.ahead(trial):
+                trial = None
             if trial is not None and reposition_ok(self.bond, self.ref, trial):
                 self.book = trial
                 self.policy.accept(spot)

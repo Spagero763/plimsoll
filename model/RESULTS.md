@@ -22,21 +22,28 @@ Every line of `BAR.md`, in the order it was registered, with where the result is
 | G2 | A manager who sandwiches its own reposition does not come out ahead | pass, 18 cases | `test_sandwich.py` |
 | G3 | Highest quote each book can break even on | reported | `seat.md` |
 | G4 | The ordering holds on two further real weeks | not run: waiting on data | |
-| H1 | Idle and wider-than-reference books are refused; no accepted book is ahead of the line | pass | `test_concentrate.py` |
+| H1 | Idle and wider-than-reference books are refused; no accepted book is ahead of the line | pass at the strike price. The third review showed it failing later in an epoch for any vault not in balance; closed by J1 | `test_concentrate.py` |
 | H2 | No accepted book out-quotes a resting vault in the arbitrage-only worlds | pass: 31.1 against 31.2 bps a week | `seat.md` |
 | H3 | Choosing after the lock is worth at most 0.5 bps a close | pass at 3,600 s; 900 s and 1,800 s fail | `lock.md` |
 | H4 | A margin of 1 to 10 bps covers the move to rest | fail under the line as it now is; replaced by I3 | `open.md` |
-| H5 | Each way of taking money found in review is closed | pass | `test_vault.py` |
+| H5 | Each way of taking money found in the second review is closed | pass, now in `test_lifecycle.py` | `test_lifecycle.py` |
 | H6 | Half a year: bond never short, no close short, depositors on the line | bond and closes pass. Drift failed: 0.36 bps under the line, standard error 0.17 | `vault_first_run.md` |
 | H7 | The level at a close by book and by when it was last moved | reported; by the rule written first, the book is frozen inside the lock | `level.md` |
-| I1 | Own tokens at rest need nothing; no accepted book ahead whatever the tokens; the cap bounds every book; a parked price moves no settlement | pass | `test_floor.py` |
+| I1 | Own tokens at rest need nothing; no accepted book ahead whatever the tokens; the cap bounds every book; a parked price moves no settlement | pass as tested, at the strike price. See J1 | `test_floor.py` |
 | I2 | Floor share | 10%, from A2a | `push.md` |
-| I3 | Margin that covers the move to rest for a vault at rest through the close | 25 bps at a guard of 50 ticks; largest miss 24.71 bps | `open.md` |
+| I3 | Margin that covers the move to rest for a vault at rest through the close | 25 bps at a guard of 50 ticks under the seat rule of section I. Superseded by J5 | `open.md` |
 | I4 | G1 and H2 again with the floor | pass | `seat.md` |
-| I5 | H6 again with the vault brought to rest inside each lock | bond and closes pass over 9,910 events and 1,248 closes. Drift failed in the other direction: 1.66 bps over the line, standard error 0.53, all of it at closes struck with the price past the resting liquidity | `vault.md` |
+| I5 | H6 again with the vault brought to rest inside each lock | bond and closes passed. Drift failed in the other direction: 1.66 bps over the line, standard error 0.53. The rest inside the lock was later removed | `BAR.md` |
+| J1 | Each finding of the third review that takes money is closed, and is open with its rule taken away; no run of accepted moves gets ahead except by fees | pass | `test_lifecycle.py` |
+| J2 | G1 again | pass: 0 of 30,090 | `seat.md` |
+| J3 | H2 again | pass: a resting vault breaks even at 31.2 bps a week and every other accepted book loses at a quote of zero, the least-liquidity book included | `seat.md` |
+| J4 | H6 again, as worded | pass on all three: 8,595 events, 1,248 closes, drift -0.12 bps with a standard error of 0.16 | `vault.md` |
+| J5 | What a seat posts covers every inherited book and the guarded move to rest | pass with the smallest margin listed, 1 bp: over 40,000 cases the closest was 3.7% of capital to spare | `open.md` |
+| J6 | How often the vault holds too little of one token to be seated | reported: after 96 of 1,248 closes in the half-year run | `vault.md` |
 
 ## What failed and what was done about it
 
 - A2 and B1 are limits of marking to a pool price and are stated as such in `SPEC.md`. A2 led to the floor and to reading the mark only across resting liquidity.
 - C1 is a property of a mark that trails the price. The vault is brought to rest inside the lock so that a close depends as little as possible on where the mark sits.
-- H6 and I5 fail the same line in opposite directions. Neither is a rate: value per share equals the line at the mark to rounding at every close.
+- H6 and I5 failed the same line in opposite directions, and J4 passes it. None of the three was a rate: value per share equals the line at the mark to rounding at every close.
+- The third review's findings are listed in `BAR.md` section J with the rule that closed each. What no rule closes is stated in `SPEC.md`: a vault that never swaps is left in one token by a book that is run through, and waits there.

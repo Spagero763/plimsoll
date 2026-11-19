@@ -40,7 +40,7 @@ def run(seed):
         v.commit(who, part * x, part * y, 0, pool)
     v.bid("first", QUOTE, 0.2 * CAPITAL, 0, pool)
 
-    out = dict(events=0, breaches=0, short=0, exits=0, deposits=0, moves=0, refused=0, withdrawals=0, calmed=0, seats=0, vacant=0, closes=0, drift=[], identity=0.0)
+    out = dict(events=0, breaches=0, short=0, exits=0, deposits=0, moves=0, refused=0, withdrawals=0, stranded=0, seats=0, vacant=0, closes=0, drift=[], identity=0.0)
     centre = pool
 
     def check():
@@ -72,6 +72,8 @@ def run(seed):
             check()
             _, m, _, _, paid, issued, value, after = v.closes[-1]
             out["closes"] += 1
+            if v.manager is None and v.supply > 0 and not v.seatable(m):
+                out["stranded"] += 1
             if holder is None:
                 out["vacant"] += 1
             else:
@@ -89,8 +91,6 @@ def run(seed):
                 if attempt(v.reposition, "first", *fit(v.ref, *range_around(pool, WIDTH, p.spacing), pool, p.spacing), t, pool):
                     out["moves"] += 1
                     centre = pool
-                if v.shares.get("first", 0.0) > 0 and rng.random() < 0.5:
-                    attempt(v.exit, "first", v.shares["first"], t, pool)
             continue
 
         if v.manager == "first" and not math.sqrt(1 - WIDTH / 2) <= pool / centre <= math.sqrt(1 + WIDTH / 2):
@@ -102,14 +102,12 @@ def run(seed):
                 centre = pool
 
         if v.locked():
-            if not v.calmed and attempt(v.rest, t, pool):
-                out["calmed"] += 1
             continue
         left = v.deadline - p.lock - t
         if v.manager is not None and left <= DT:
             m = v.mark()
             behind = max(0.0, v.ref.value(m) - v.book.value(m))
-            want = 1.3 * v.need(v.standing if v.standing is not None else v.quote, v.book, m) + 2 * behind
+            want = 1.3 * v.need(v.standing if v.standing is not None else v.quote, v.book.value(m) + behind, m) + 2 * behind
             if v.bond < want:
                 attempt(v.add_bond, v.manager, want - v.bond, t, pool)
         if week == 7 and v.rival is None and v.manager == "first":
@@ -124,8 +122,9 @@ def run(seed):
             if v.shares.get(who, 0.0) > 1.0 and attempt(v.exit, who, rng.uniform(0.05, 0.4) * v.shares[who], t, pool):
                 out["exits"] += 1
         elif roll < 2 / 1500 and abs(math.log(pool / v.mark())) < 0.005:
-            dx, dy = tokens(p, rng.uniform(0.01, 0.1) * CAPITAL, pool)
-            if attempt(v.commit, "dan", dx * rng.random(), dy * rng.random(), t, pool):
+            hx, hy = v.book.tokens(pool)
+            part = rng.uniform(0.01, 0.1)
+            if attempt(v.commit, "dan", part * hx * rng.uniform(1, 2), part * hy * rng.uniform(1, 2), t, pool, (pool * 0.99, pool * 1.01)):
                 out["deposits"] += 1
         elif roll < 3 / 1500 and v.manager is not None:
             spare = v.bond - 1.5 * v.requirement()
@@ -147,20 +146,20 @@ def main():
         "",
         f"{len(runs)} seeds, {WEEKS} weekly epochs each, 60% volatility. A manager quoting {1e4 * QUOTE:.0f} bps a week runs a",
         f"+-{100 * WIDTH:.0f}% book and re-centres it; a second manager outbids and sits passive, then resigns; the vault",
-        "stands empty-seated for a spell; a third manager takes it. Depositors come and go throughout, the",
-        "managers pull spare bond, and someone brings the vault back to rest inside each lock.",
+        "stands empty-seated for a spell; a third manager takes it. Depositors come and go throughout and",
+        "the managers pull spare bond. A vault left holding too little of one token has no seat.",
         "",
         "| | |",
         "|---|---|",
         f"| closes | {total['closes']:,} |",
         f"| closes with nobody in the seat | {total['vacant']:,} |",
+        f"| closes after which the vault held too little of one token to be seated | {total['stranded']:,} |",
         f"| changes of seat | {total['seats']:,} |",
         f"| exits | {total['exits']:,} |",
         f"| deposits | {total['deposits']:,} |",
         f"| bond withdrawals | {total['withdrawals']:,} |",
         f"| repositions accepted | {total['moves']:,} |",
         f"| repositions refused | {total['refused']:,} |",
-        f"| locks in which the vault was brought back to rest | {total['calmed']:,} |",
         f"| events checked | {total['events']:,} |",
         f"| events after which the bond was below the requirement | {total['breaches']:,} |",
         f"| closes short at the mark | {total['short']:,} |",

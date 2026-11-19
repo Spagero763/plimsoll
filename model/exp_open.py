@@ -8,6 +8,7 @@ from book import Book, Leg
 from clmath import LOG_TICK, range_around
 from paths import START
 from rules import MAX_SQRT, Params, cap, strike_from, worst_gap
+from vault import rate
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = 20_000
@@ -85,12 +86,13 @@ def run(make, seed):
         as_found = worst_gap(line, book)
         at_rest = quote / (1 + quote) * line.value(MAX_SQRT)
         over_cap = max(over_cap, (as_found - cap(line, CAPITAL, mark)) / CAPITAL)
-        needs.append(max(as_found, at_rest) / CAPITAL)
+        posts = rate(P, mark, quote)
+        needs.append(as_found / CAPITAL - posts)
         for g in GUARDS:
             spot = mark * math.exp(0.5 * LOG_TICK * rng.uniform(-g, g))
             new = book.copy()
             new.rest(line.lo, line.hi, spot, P.spacing, P.floor, mark)
-            moved[g].append((worst_gap(line, new) - at_rest) / CAPITAL)
+            moved[g].append(worst_gap(line, new) / CAPITAL - posts)
     needs.sort()
     return over_cap, needs, {g: sorted(xs) for g, xs in moved.items()}
 
@@ -100,10 +102,10 @@ def bps(x):
 
 
 def table(moved):
-    out = ["| guard, ticks | largest | 99.9th percentile | median | cases over 1% of capital |", "|---|---|---|---|---|"]
+    out = ["| after the move to rest, guard in ticks | largest | 99.9th percentile | median | cases over what the seat posts |", "|---|---|---|---|---|"]
     for g in GUARDS:
         xs = moved[g]
-        out.append(f"| {g} | {bps(xs[-1])} | {bps(xs[int(0.999 * len(xs))])} | {bps(xs[len(xs) // 2])} | {sum(x > 0.01 for x in xs):,} |")
+        out.append(f"| {g} | {bps(xs[-1])} | {bps(xs[int(0.999 * len(xs))])} | {bps(xs[len(xs) // 2])} | {sum(x > 0 for x in xs):,} |")
     return out
 
 
@@ -111,21 +113,21 @@ def main():
     calm_cap, calm_needs, calm = run(rested, 404)
     wild_cap, wild_needs, wild = run(inherited, 405)
     lines = [
-        "# The bond a seat carries at an open",
+        "# What a seat posts against what an open can need",
         "",
-        "The line is the vault's own tokens at rest, struck at the mark. To take or keep the seat a bond",
-        "has to cover the book as it stands and the same tokens at rest, which need the quote on the top",
-        "of the line. The move to rest then runs with the pool price off the mark by up to the guard, so",
-        "the vault does not land exactly on the line. The margin is there to cover the difference.",
-        f"{CASES:,} cases of each kind, quotes of 0, 30 and 100 bps.",
+        "A seat posts the most any book could fall short of a line struck with its quote, whatever tokens",
+        "the vault holds: 9.6% of capital at a quote of zero. The book it inherits cannot need more than",
+        "that. The move to rest then runs with the pool price off the mark by up to the guard, and could.",
+        f"The margin is there for that. {CASES:,} cases of each kind, quotes of 0, 30 and 100 bps. Figures",
+        "are the requirement over what the seat posts, in bps of capital, so a negative figure is room to",
+        "spare.",
         "",
-        "## Vaults that were at rest through the close",
+        "## Vaults at rest in an earlier range",
         "",
         "Any mix of the two tokens, at rest in a reference range struck up to 12% away, with fees owed and",
         "deposits waiting.",
         "",
-        f"Bond to take the seat: median {100 * calm_needs[len(calm_needs) // 2]:.2f}% of capital, 95th percentile {100 * calm_needs[int(0.95 * len(calm_needs))]:.2f}%, largest {100 * calm_needs[-1]:.2f}%.",
-        "Requirement after the move to rest, over what the tokens need at rest, in bps of capital:",
+        f"As inherited, largest: {bps(calm_needs[-1])}.",
         "",
         *table(calm),
         "",
@@ -134,22 +136,14 @@ def main():
         "One or two positions anywhere within 25% of the mark at half-widths from 0.15% to 20%, books held",
         "in one token, with and without fees and deposits.",
         "",
-        f"Bond to take the seat: median {100 * wild_needs[len(wild_needs) // 2]:.2f}% of capital, 95th percentile {100 * wild_needs[int(0.95 * len(wild_needs))]:.2f}%, largest {100 * wild_needs[-1]:.2f}%.",
-        f"Largest requirement of a book as found, over the cap for its tokens: {bps(max(calm_cap, wild_cap))} bps of capital.",
-        "Requirement after the move to rest, over what the tokens need at rest, in bps of capital:",
+        f"As inherited, largest: {bps(wild_needs[-1])}. Largest over the cap for its own tokens: {bps(max(calm_cap, wild_cap))}.",
         "",
         *table(wild),
         "",
     ]
-    verdict = None
-    for g in (50, 25):
-        passing = [m for m in MARGINS if calm[g][-1] <= m]
-        if passing:
-            verdict = f"guard {g} ticks, margin {1e4 * passing[0]:.0f} bps"
-            break
-    first = [m for m in MARGINS[:4] if calm[50][-1] <= m]
-    lines.append("H4 as first written, margins of 1 to 10 bps at a guard of 50 ticks: " + (f"{1e4 * first[0]:.0f} bps passes." if first else "none passes."))
-    lines.append("I3. Shipped: " + (verdict or "nothing passes") + ".")
+    worst = max(calm[P.guard][-1], wild[P.guard][-1])
+    passing = [m for m in MARGINS if worst <= m]
+    lines.append(f"Smallest margin that covers the move to rest in every case of both kinds at a guard of {P.guard} ticks: " + (f"{1e4 * passing[0]:.0f} bps." if passing else "none."))
     with open(os.path.join(HERE, "results", "open.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
     print("\n".join(lines))

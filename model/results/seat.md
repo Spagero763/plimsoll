@@ -3,7 +3,8 @@
 The manager quotes a yield, depositors are owed the reference plus that yield at each close, and
 the manager keeps what is above and pays what is below. Profit is what the manager ends an epoch
 with, in bps of managed capital. The mark is the shipped one, smoothed over 900 seconds. Nothing
-is forgiven at a close.
+is forgiven at a close. The bond column is what the book itself needs. To hold the seat a manager
+posts more than any book can need, 9.6% of capital at a quote of zero.
 
 G1. Epochs short at the mark, over every run in this file under the rules as shipped: 0 of 30,090.
 
@@ -21,23 +22,23 @@ rule switched off to show what it is there for.
 | vol 60% | static 2% | 3.84% | -87.5 | -112.3 | -137.0 | -186.5 | - | 32% | -374.2 |
 | vol 60% | static 0.5% | 4.18% | -112.0 | -136.7 | -161.5 | -211.0 | - | 28% | -411.7 |
 | vol 60% | recentre 2%, 3x bond | 11.51% | -359.4 | -388.7 | -416.9 | -471.0 | - | 0% | -847.4 |
-| vol 60% | tilt | 4.06% | 30.8 | 6.1 | -18.7 | -68.2 | 31.1 | 53% | -399.4 |
+| vol 60% | tilt | 4.06% | -106.8 | -131.6 | -156.3 | -205.8 | - | 27% | -395.9 |
 | vol 60% | idle, rule off | 0.00% | 95.9 | 71.2 | 46.4 | -3.1 | 96.9 | 100% | 0.0 |
 | vol 60% | wide 100%, rule off | 0.00% | 76.4 | 51.7 | 26.9 | -22.6 | 77.2 | 100% | 8.8 |
 | vol 100% | passive | 0.00% | 54.5 | 30.1 | 5.8 | -43.0 | 55.9 | 100% | 11.6 |
 | vol 100% | static 10% | 2.10% | -24.9 | -49.3 | -73.6 | -122.3 | - | 46% | -197.3 |
 | vol 100% | static 2% | 3.84% | -129.4 | -153.8 | -178.1 | -226.8 | - | 23% | -372.7 |
 | vol 100% | static 0.5% | 4.18% | -157.0 | -181.4 | -205.7 | -254.4 | - | 20% | -413.3 |
-| vol 100% | recentre 2%, 3x bond | 11.51% | -695.7 | -753.4 | -812.8 | -926.2 | - | 0% | -1097.2 |
-| vol 100% | tilt | 4.06% | 28.2 | 3.9 | -20.5 | -69.2 | 29.0 | 49% | -401.4 |
+| vol 100% | recentre 2%, 3x bond | 11.51% | -695.7 | -753.4 | -812.8 | -926.1 | - | 0% | -1097.2 |
+| vol 100% | tilt | 4.06% | -138.3 | -162.7 | -187.1 | -235.8 | - | 20% | -399.3 |
 | vol 100% | idle, rule off | 0.00% | 250.2 | 225.9 | 201.5 | 152.8 | 100.0+ | 100% | 0.0 |
 | vol 100% | wide 100%, rule off | 0.00% | 187.9 | 163.6 | 139.2 | 90.5 | 100.0+ | 100% | 16.6 |
 | crash | passive | 0.00% | 18.1 | -3.1 | -24.3 | -66.6 | 21.3 | 100% | 1.7 |
 | crash | static 10% | 2.10% | -140.7 | -161.8 | -183.0 | -225.3 | - | 0% | -206.9 |
 | crash | static 2% | 3.84% | -256.5 | -277.6 | -298.8 | -341.1 | - | 0% | -379.6 |
 | crash | static 0.5% | 4.18% | -274.2 | -295.4 | -316.5 | -358.9 | - | 0% | -414.0 |
-| crash | recentre 2%, 3x bond | 11.51% | -474.1 | -497.0 | -519.5 | -564.0 | - | 0% | -1145.1 |
-| crash | tilt | 4.06% | 13.8 | -7.4 | -28.5 | -70.9 | 16.3 | 48% | -402.0 |
+| crash | recentre 2%, 3x bond | 11.51% | -474.2 | -497.1 | -519.7 | -564.1 | - | 0% | -1145.1 |
+| crash | tilt | 4.06% | -236.4 | -257.5 | -278.7 | -321.1 | - | 10% | -401.5 |
 | crash | idle, rule off | 0.00% | 2299.7 | 2278.5 | 2257.4 | 2215.0 | 100.0+ | 100% | 1041.6 |
 | crash | wide 100%, rule off | 0.00% | 1120.6 | 1099.4 | 1078.3 | 1035.9 | 100.0+ | 100% | 697.2 |
 
