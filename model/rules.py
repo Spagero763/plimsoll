@@ -1,7 +1,7 @@
 import math
 from dataclasses import dataclass
 
-from clmath import quadratic, range_around, sqrt_at, value
+from clmath import LOG_TICK, quadratic, sqrt_at, tick_at, value
 
 DAY = 86400
 YEAR = 365 * DAY
@@ -68,10 +68,18 @@ class Reference:
             self.wall = (self.wall[0] * k, self.wall[1], self.wall[2])
 
 
+def frame(p, mark):
+    """The reference range around a mark, in whole ticks: the half-width as a number of
+    ticks either side of the mark's own tick, widened to the tick spacing."""
+    reach = round(math.log(1 + p.ref_width) / LOG_TICK)
+    tick = tick_at(mark)
+    return math.floor((tick - reach) / p.spacing) * p.spacing, math.ceil((tick + reach) / p.spacing) * p.spacing
+
+
 def strike(p, capital, mark, quote=0.0):
     """The line for a vault that holds the two tokens in balance: a fee-less range worth the
     vault at the opening mark, scaled up by the yield the manager quoted."""
-    lo, hi = range_around(mark, p.ref_width, p.spacing)
+    lo, hi = frame(p, mark)
     return Reference((1 + quote) * capital / value(1.0, sqrt_at(lo), sqrt_at(hi), mark), lo, hi)
 
 
@@ -81,7 +89,7 @@ def strike_from(p, x, y, mark, quote=0.0):
     what the tokens are worth at the mark."""
     from book import Book
 
-    lo, hi = range_around(mark, p.ref_width, p.spacing)
+    lo, hi = frame(p, mark)
     rest = Book(x, y)
     rest.deploy(lo, hi, mark, p.spacing)
     two, wall = 0.0, None
