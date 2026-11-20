@@ -113,6 +113,28 @@ What I did not find in any of them is a manager whose own stake shrinks when the
 
 A close waits for a call. `src/keeper/Alarm.sol` lives on Reactive and asks for one on a timer, and again whenever the vault reports a close, since any call can close an epoch on its way in and the rest has to follow. `src/keeper/Keeper.sol` lives on the vault's chain, pays for the callbacks, and pokes the vault only when a close or a rest is due. Anyone else may call `poke()` too.
 
+## Live on Unichain Sepolia
+
+A demonstration vault: native ETH against a test dollar anyone can mint, with an epoch of one hour so that a close can be watched.
+
+| | network | address |
+|---|---|---|
+| Vault and hook | Unichain Sepolia | [`0x76f3E4C9b60A9f931cC10BEF49C8a03FC9F970a0`](https://sepolia.uniscan.xyz/address/0x76f3E4C9b60A9f931cC10BEF49C8a03FC9F970a0) |
+| Test dollar | Unichain Sepolia | [`0x8B8f06724dBEee6e209D5aB18EE9134e42eB40f4`](https://sepolia.uniscan.xyz/address/0x8B8f06724dBEee6e209D5aB18EE9134e42eB40f4) |
+| Keeper | Unichain Sepolia | [`0xD728Ee518cEAa6A0c3984397e9FF7522A6E9A870`](https://sepolia.uniscan.xyz/address/0xD728Ee518cEAa6A0c3984397e9FF7522A6E9A870) |
+| Alarm | Reactive Lasna | [`0xC30501f471DCC9ea152F6f9707ACA4df9537A27D`](https://lasna.reactscan.net/address/0xC30501f471DCC9ea152F6f9707ACA4df9537A27D) |
+
+The first epoch, with nobody calling the vault at its deadline:
+
+| step | transaction |
+|---|---|
+| A deposit is queued | [`0xcbb72be4...`](https://sepolia.uniscan.xyz/tx/0xcbb72be43c27fe3dd5dab2b9de7344cef74c148f9ac9916764c59202734d8dc7) |
+| A bid for the seat at 0.3% an epoch | [`0xef52ce2b...`](https://sepolia.uniscan.xyz/tx/0xef52ce2b1894e59795adbdb5205b04d2c0dbc8e1e454a3f3042732f636f47da8) |
+| Reactive's timer reaches the keeper, nothing due, nothing done | [`0xa84450f1...`](https://sepolia.uniscan.xyz/tx/0xa84450f19f9c977321c4f3a07d77cc70cf8fddf20f04f602951079cb9a0ba8ad) |
+| 90 seconds after the deadline the same path closes the epoch: the bid is seated, the deposit joins, the line is struck, the vault comes to rest | [`0x069dba1e...`](https://sepolia.uniscan.xyz/tx/0x069dba1e351722c4a3de09bec3c4d844f7937ed72cda6898640e95562b20af36) |
+
+The last of these was sent by Reactive's relayer through its callback proxy, and used 1,223,743 gas.
+
 ## Layout
 
 ```
