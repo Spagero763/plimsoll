@@ -110,19 +110,36 @@ export function Door({ v }: { v: Ready }) {
             </p>
           )}
           {MINTABLE && (
-            <button
-              className="ghost"
-              onClick={() =>
-                send(`Mint test ${v.token1.symbol}`, {
-                  address: v.token1.address,
-                  abi: mintAbi,
-                  functionName: "mint",
-                  args: [v.wallet.address, parseUnits("5000", v.token1.decimals)],
-                })
-              }
-            >
-              Mint 5,000 test {v.token1.symbol}
-            </button>
+            <div className="row">
+              {!v.token0.native && (
+                <button
+                  className="ghost"
+                  onClick={() =>
+                    send(`Mint test ${v.token0.symbol}`, {
+                      address: v.token0.address,
+                      abi: mintAbi,
+                      functionName: "mint",
+                      args: [v.wallet.address, parseUnits("10", v.token0.decimals)],
+                    })
+                  }
+                >
+                  Mint 10 {v.token0.symbol}
+                </button>
+              )}
+              <button
+                className="ghost"
+                onClick={() =>
+                  send(`Mint test ${v.token1.symbol}`, {
+                    address: v.token1.address,
+                    abi: mintAbi,
+                    functionName: "mint",
+                    args: [v.wallet.address, parseUnits("20000", v.token1.decimals)],
+                  })
+                }
+              >
+                Mint 20,000 {v.token1.symbol}
+              </button>
+            </div>
           )}
         </div>
       ) : (

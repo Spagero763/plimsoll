@@ -110,6 +110,32 @@ contract Demo is Launch {
     }
 }
 
+/// @notice The same vault with a test ether in place of the native token, so that it can be
+/// tried at any size without waiting on a faucet: both tokens can be minted by anyone.
+/// @dev From the environment: POOL_MANAGER, and optionally SQRT_PRICE.
+///
+/// forge script script/Deploy.s.sol:Showcase --rpc-url $RPC --broadcast
+contract Showcase is Launch {
+    function run() external returns (Plimsoll vault, MockERC20 ether_, MockERC20 dollar) {
+        vm.startBroadcast();
+        dollar = new MockERC20("Test Dollar", "tUSD", 6);
+        // the pool wants its tokens in address order, and the price is ether in dollars
+        do {
+            ether_ = new MockERC20("Test Ether", "tETH", 18);
+        } while (address(ether_) > address(dollar));
+        vault = _launch(
+            IPoolManager(vm.envAddress("POOL_MANAGER")),
+            address(ether_),
+            address(dollar),
+            uint160(vm.envOr("SQRT_PRICE", uint256(3353000000000000000000000))),
+            Terms(75, 1 hours, 5 minutes, 1_000e6, 1e6)
+        );
+        vm.stopBroadcast();
+        console2.log("test ether", address(ether_));
+        console2.log("test dollar", address(dollar));
+    }
+}
+
 /// @notice The keeper, on the vault's chain. VAULT and CALLBACK_PROXY from the environment, and
 /// optionally FLOAT, the native token it starts with to pay for callbacks.
 ///
