@@ -117,6 +117,8 @@ A close waits for a call. `src/keeper/Alarm.sol` lives on Reactive and asks for 
 
 A demonstration vault: native ETH against a test dollar anyone can mint, with an epoch of one hour so that a close can be watched.
 
+The interface, reading that vault: https://plimsoll-iota.vercel.app
+
 | | network | address |
 |---|---|---|
 | Vault and hook | Unichain Sepolia | [`0x76f3E4C9b60A9f931cC10BEF49C8a03FC9F970a0`](https://sepolia.uniscan.xyz/address/0x76f3E4C9b60A9f931cC10BEF49C8a03FC9F970a0) |
