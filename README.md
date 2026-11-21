@@ -117,7 +117,7 @@ A close waits for a call. `src/keeper/Alarm.sol` lives on Reactive and asks for 
 
 A demonstration vault: native ETH against a test dollar anyone can mint, with an epoch of one hour so that a close can be watched.
 
-The interface, reading that vault: https://plimsoll-iota.vercel.app
+The interface: https://plimsoll-iota.vercel.app
 
 | | network | address |
 |---|---|---|
@@ -126,7 +126,9 @@ The interface, reading that vault: https://plimsoll-iota.vercel.app
 | Keeper | Unichain Sepolia | [`0xD728Ee518cEAa6A0c3984397e9FF7522A6E9A870`](https://sepolia.uniscan.xyz/address/0xD728Ee518cEAa6A0c3984397e9FF7522A6E9A870) |
 | Alarm | Reactive Lasna | [`0xC30501f471DCC9ea152F6f9707ACA4df9537A27D`](https://lasna.reactscan.net/address/0xC30501f471DCC9ea152F6f9707ACA4df9537A27D) |
 
-The first epoch, with nobody calling the vault at its deadline:
+A second vault uses a test ether in place of the native token, so both sides can be minted from the interface and it can be tried at any size: [`0x213dBaDbadb208CB8B59a48C9D0123Cbf0ecb0A0`](https://sepolia.uniscan.xyz/address/0x213dBaDbadb208CB8B59a48C9D0123Cbf0ecb0A0), with its keeper at [`0x28eaC05860F9FBe8417cDFaD57CE99F68ED089Da`](https://sepolia.uniscan.xyz/address/0x28eaC05860F9FBe8417cDFaD57CE99F68ED089Da). This is the one the interface opens on.
+
+The first epoch of the first vault, with nobody calling it at its deadline:
 
 | step | transaction |
 |---|---|
