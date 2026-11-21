@@ -49,7 +49,7 @@ export function Hull({ v }: { v: Ready }) {
   if (!g) {
     return (
       <div className="hull empty">
-        <p>No deposits yet. The first to join set the proportions: both tokens, in balance, around the mark.</p>
+        <p>No deposits yet. The first to join bring both tokens in balance around the mark, and the chart appears at the close.</p>
       </div>
     );
   }
