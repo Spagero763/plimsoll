@@ -841,3 +841,13 @@ code {
   font-size: 13px;
   line-height: 1.45;
 }
+
+.keeper h3.short {
+  color: var(--red);
+}
+
+.keeper .note a {
+  color: var(--muted);
+  font-family: var(--mono), monospace;
+  font-size: 12px;
+}

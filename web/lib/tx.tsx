@@ -37,16 +37,19 @@ function explain(error: unknown): string {
     }
     return error.shortMessage;
   }
+  if (error instanceof Error && error.message) return error.message.split("\n")[0].slice(0, 160);
   return "Something went wrong.";
 }
 
 type State = { status: "idle" | "pending" | "done" | "failed"; label?: string; note?: string; hash?: `0x${string}` };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Send = (label: string, request: any) => Promise<boolean>;
+type Run = (label: string, job: () => Promise<void>) => Promise<boolean>;
 
-const Context = createContext<{ state: State; send: Send; clear: () => void }>({
+const Context = createContext<{ state: State; send: Send; run: Run; clear: () => void }>({
   state: { status: "idle" },
   send: async () => false,
+  run: async () => false,
   clear: () => {},
 });
 
@@ -84,7 +87,24 @@ export function TxProvider({ children, after }: { children: ReactNode; after?: (
     [client, wallet, after],
   );
 
-  return <Context.Provider value={{ state, send, clear: () => setState({ status: "idle" }) }}>{children}</Context.Provider>;
+  // anything that is more than one call on the vault's chain, reported the same way
+  const run = useCallback<Run>(
+    async (label, job) => {
+      try {
+        setState({ status: "pending", label });
+        await job();
+        setState({ status: "done", label });
+        after?.();
+        return true;
+      } catch (error) {
+        setState({ status: "failed", label, note: explain(error) });
+        return false;
+      }
+    },
+    [after],
+  );
+
+  return <Context.Provider value={{ state, send, run, clear: () => setState({ status: "idle" }) }}>{children}</Context.Provider>;
 }
 
 export const useTx = () => useContext(Context);

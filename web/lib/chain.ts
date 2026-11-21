@@ -23,19 +23,35 @@ export const POOL_MANAGER = (process.env.NEXT_PUBLIC_POOL_MANAGER ??
 /// Where Reactive Network delivers its callbacks on this chain: a close sent through it was
 /// made by the keeper.
 export const CALLBACK_PROXY = (process.env.NEXT_PUBLIC_CALLBACK_PROXY ?? "0x775c9B990ADe401060B78D0e98684eEf8d2466C1").toLowerCase();
+/// The keeper that closes this vault when Reactive calls, and the alarm on Reactive if one is known.
+export const KEEPER = (process.env.NEXT_PUBLIC_KEEPER ?? "0x0000000000000000000000000000000000000000") as `0x${string}`;
+export const ALARM = (process.env.NEXT_PUBLIC_ALARM || null) as `0x${string}` | null;
 /// A test token anyone can mint, on a test network.
 export const MINTABLE = process.env.NEXT_PUBLIC_MINTABLE === "1";
 
-/// Against a local fork that sends from any address, `?as=0x...` acts as that address with no
-/// wallet: a provider that answers for the one account and passes everything else to the node.
+/// Against local forks that send from any address, `?as=0x...` acts as that address with no
+/// wallet: a provider that answers for the one account and passes everything else to the node
+/// of whichever chain it was last moved to.
 function standIn(account: string) {
+  const nodes: Record<number, string> = {
+    [id]: rpc,
+    5318007: process.env.NEXT_PUBLIC_REACTIVE_RPC ?? "",
+    11155111: process.env.NEXT_PUBLIC_SEPOLIA_RPC ?? "",
+  };
+  let at = id;
   let n = 0;
   const provider = {
     request: async ({ method, params }: { method: string; params?: unknown }) => {
       if (method === "eth_accounts" || method === "eth_requestAccounts") return [account];
-      if (method === "eth_chainId") return `0x${id.toString(16)}`;
+      if (method === "eth_chainId") return `0x${at.toString(16)}`;
+      if (method === "wallet_switchEthereumChain" || method === "wallet_addEthereumChain") {
+        const to = Number((params as [{ chainId: string }])[0].chainId);
+        if (!nodes[to]) throw new Error(`no node for chain ${to}`);
+        at = to;
+        return null;
+      }
       if (method.startsWith("wallet_")) throw new Error(`${method} is not answered here`);
-      const reply = await fetch(rpc, {
+      const reply = await fetch(nodes[at], {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, params }),

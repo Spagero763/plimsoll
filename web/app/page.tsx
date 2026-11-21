@@ -9,6 +9,7 @@ import { Door } from "@/components/Door";
 import { Feed } from "@/components/Feed";
 import { Guide } from "@/components/Guide";
 import { Hull } from "@/components/Hull";
+import { Keeper } from "@/components/Keeper";
 import { Seat } from "@/components/Seat";
 import { Trader } from "@/components/Trader";
 import { vaultAbi } from "@/lib/abi";
@@ -197,6 +198,7 @@ function Board({ v }: { v: Ready }) {
           <Seat v={v} />
           <Trader v={v} />
           <Everyone v={v} />
+          <Keeper />
         </div>
       </main>
     </>
