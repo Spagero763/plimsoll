@@ -4,8 +4,11 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
 import { Clock } from "@/components/Clock";
 import { Door } from "@/components/Door";
+import { Feed } from "@/components/Feed";
+import { Guide } from "@/components/Guide";
 import { Hull } from "@/components/Hull";
 import { Seat } from "@/components/Seat";
+import { Trader } from "@/components/Trader";
 import { vaultAbi } from "@/lib/abi";
 import { chain, VAULT } from "@/lib/chain";
 import { compact } from "@/lib/math";
@@ -133,14 +136,18 @@ function Board({ v }: { v: Ready }) {
         </div>
       </section>
 
+      <Guide v={v} />
+
       <main className="grid">
         <div className="wide">
           <Hull v={v} />
           <Clock v={v} />
+          <Feed v={v} />
         </div>
         <div className="side">
-          <Seat v={v} />
           <Door v={v} />
+          <Seat v={v} />
+          <Trader v={v} />
           <Everyone v={v} />
         </div>
       </main>

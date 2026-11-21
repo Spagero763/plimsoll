@@ -1,14 +1,17 @@
 "use client";
 
 import { useMemo } from "react";
-import { erc20Abi, zeroAddress } from "viem";
+import { encodeAbiParameters, erc20Abi, keccak256, zeroAddress } from "viem";
 import { useAccount, useBalance, useBlock, useReadContracts } from "wagmi";
 import { vaultAbi } from "./abi";
-import { VAULT } from "./chain";
+import { POOL_MANAGER, ROUTER, VAULT } from "./chain";
 import { fromX96, sqrtAt, toX96, worth, type Position } from "./math";
 
 const vault = { address: VAULT, abi: vaultAbi } as const;
 const POINTS = 49;
+const extsloadAbi = [
+  { type: "function", name: "extsload", stateMutability: "view", inputs: [{ type: "bytes32" }], outputs: [{ type: "bytes32" }] },
+] as const;
 
 export type Token = { address: `0x${string}`; symbol: string; decimals: number; native: boolean };
 
@@ -50,6 +53,7 @@ export function useVault() {
       { ...vault, functionName: "position", args: [1n, false] },
       { ...vault, functionName: "position", args: [2n, false] },
       { ...vault, functionName: "span" },
+      { ...vault, functionName: "poolId" },
     ],
   });
 
@@ -66,6 +70,14 @@ export function useVault() {
           { address: key.currency1, abi: erc20Abi, functionName: "decimals" },
         ]
       : [],
+  });
+
+  // the pool's own price sits in the pool manager's storage, under the pool's id
+  const slot = d ? keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [d[26], 6n])) : undefined;
+  const pool = useReadContracts({
+    allowFailure: false,
+    query: { enabled: !!slot, refetchInterval: 4000 },
+    contracts: slot ? [{ address: POOL_MANAGER, abi: extsloadAbi, functionName: "extsload", args: [slot] }] : [],
   });
 
   const frame = d?.[4];
@@ -97,6 +109,8 @@ export function useVault() {
             { address: key.currency1, abi: erc20Abi, functionName: "balanceOf", args: [address] },
             { address: key.currency1, abi: erc20Abi, functionName: "allowance", args: [address, VAULT] },
             { address: key.currency0, abi: erc20Abi, functionName: "allowance", args: [address, VAULT] },
+            { address: key.currency0, abi: erc20Abi, functionName: "allowance", args: [address, ROUTER] },
+            { address: key.currency1, abi: erc20Abi, functionName: "allowance", args: [address, ROUTER] },
           ]
         : [],
   });
@@ -137,6 +151,12 @@ export function useVault() {
       return best;
     };
     const here = at(mark);
+    const word = pool.data?.[0];
+    const poolSqrt = word ? fromX96(BigInt(word) & ((1n << 160n) - 1n)) : mark;
+    const queuedWorth = d[12].reduce(
+      (sum, c) => sum + (Number(c.amount0) * mark * mark + Number(c.amount1)) / unit1,
+      0,
+    );
 
     return {
       ready: true as const,
@@ -149,6 +169,10 @@ export function useVault() {
       mark,
       markPrice: mark * mark * scale,
       openPrice: fromX96(d[15]) ** 2 * scale,
+      key,
+      poolSqrt,
+      poolPrice: poolSqrt * poolSqrt * scale,
+      queuedWorth,
       deadline: Number(d[1]),
       locked: d[2],
       rested: d[3],
@@ -177,13 +201,16 @@ export function useVault() {
         balance1: (wallet.data?.[1]?.result as bigint) ?? 0n,
         allowance1: (wallet.data?.[2]?.result as bigint) ?? 0n,
         allowance0: token0.native ? 2n ** 255n : ((wallet.data?.[3]?.result as bigint) ?? 0n),
+        router0: token0.native ? 2n ** 255n : ((wallet.data?.[4]?.result as bigint) ?? 0n),
+        router1: (wallet.data?.[5]?.result as bigint) ?? 0n,
       },
       refresh: () => {
         base.refetch();
+        pool.refetch();
         curve.refetch();
         wallet.refetch();
         native.refetch();
       },
     };
-  }, [d, key, tokens.data, curve.data, grid, wallet.data, native.data, block.data, address, base, curve, wallet, native, mark]);
+  }, [d, key, tokens.data, curve.data, pool.data, grid, wallet.data, native.data, block.data, address, base, curve, pool, wallet, native, mark]);
 }

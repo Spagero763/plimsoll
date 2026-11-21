@@ -661,3 +661,137 @@ code {
   stroke: var(--paper);
   stroke-width: 2;
 }
+
+.guide {
+  margin-top: 26px;
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(14, 37, 49, 0.92), rgba(10, 29, 39, 0.92));
+  overflow: hidden;
+}
+
+.guide ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.guide li {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding: 16px 18px 18px;
+  border-right: 1px solid var(--rule);
+  opacity: 0.5;
+  transition: opacity 0.3s ease;
+}
+
+.guide li:last-child {
+  border-right: 0;
+}
+
+.guide li.on,
+.guide li.done {
+  opacity: 1;
+}
+
+.guide .n {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono), monospace;
+  font-size: 12px;
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.guide li.on .n {
+  background: var(--brass);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.guide li.done .n {
+  background: rgba(241, 236, 224, 0.14);
+}
+
+.guide li div {
+  display: grid;
+  gap: 3px;
+}
+
+.guide li strong {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.guide .here {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--brass);
+}
+
+.guide .next {
+  margin: 0;
+  padding: 14px 18px;
+  border-top: 1px solid var(--rule);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.guide .next .eyebrow {
+  color: var(--brass);
+  margin-right: 8px;
+}
+
+.trader h3 small {
+  font-family: var(--sans), sans-serif;
+}
+
+.feed ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.feed li {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.feed li:first-child {
+  border-top: 0;
+}
+
+.feed a {
+  color: var(--muted);
+  font-family: var(--mono), monospace;
+  font-size: 12px;
+}
+
+@media (max-width: 980px) {
+  .guide ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .guide li:nth-child(2) {
+    border-right: 0;
+  }
+
+  .guide li:nth-child(-n + 2) {
+    border-bottom: 1px solid var(--rule);
+  }
+}

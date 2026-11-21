@@ -110,13 +110,22 @@ contract Demo is Launch {
     }
 }
 
-/// @notice The same vault with a test ether in place of the native token, so that it can be
-/// tried at any size without waiting on a faucet: both tokens can be minted by anyone.
-/// @dev From the environment: POOL_MANAGER, and optionally SQRT_PRICE.
+/// @notice A vault to show: a test ether in place of the native token, so that both sides can
+/// be minted by anyone and it can be tried at any size, an epoch of ten minutes so that a whole
+/// one can be watched, and its keeper.
+/// @dev From the environment: POOL_MANAGER and CALLBACK_PROXY, and optionally SQRT_PRICE, EPOCH,
+/// LOCK and TAU in seconds, and FLOAT, what the keeper starts with.
 ///
 /// forge script script/Deploy.s.sol:Showcase --rpc-url $RPC --broadcast
 contract Showcase is Launch {
-    function run() external returns (Plimsoll vault, MockERC20 ether_, MockERC20 dollar) {
+    function run() external returns (Plimsoll vault, MockERC20 ether_, MockERC20 dollar, Keeper keeper) {
+        Terms memory t = Terms(
+            uint32(vm.envOr("TAU", uint256(15))),
+            uint32(vm.envOr("EPOCH", uint256(10 minutes))),
+            uint32(vm.envOr("LOCK", uint256(1 minutes))),
+            1_000e6,
+            1e6
+        );
         vm.startBroadcast();
         dollar = new MockERC20("Test Dollar", "tUSD", 6);
         // the pool wants its tokens in address order, and the price is ether in dollars
@@ -128,11 +137,15 @@ contract Showcase is Launch {
             address(ether_),
             address(dollar),
             uint160(vm.envOr("SQRT_PRICE", uint256(3353000000000000000000000))),
-            Terms(75, 1 hours, 5 minutes, 1_000e6, 1e6)
+            t
+        );
+        keeper = new Keeper{value: vm.envOr("FLOAT", uint256(0.001 ether))}(
+            vm.envAddress("CALLBACK_PROXY"), IPlimsoll(address(vault))
         );
         vm.stopBroadcast();
         console2.log("test ether", address(ether_));
         console2.log("test dollar", address(dollar));
+        console2.log("keeper", address(keeper));
     }
 }
 

@@ -27,14 +27,29 @@ export function Door({ v }: { v: Ready }) {
   const share = v.totalShares > 0n ? Number(v.shares) / Number(v.totalShares) : 0;
   const owes = v.owed[0] > 0n || v.owed[1] > 0n;
 
-  // the other side of a balanced deposit at the mark, for a first deposit or as a hint
-  const balance = (from: "0" | "1", value: string) => {
+  // the other side of a deposit in balance at the mark
+  const other = (from: "0" | "1", value: string) => {
     const n = Number(value);
     if (!Number.isFinite(n) || n <= 0) return "";
-    const here = v.points.reduce((a, b) => (Math.abs(b.sqrt - v.mark) < Math.abs(a.sqrt - v.mark) ? b : a), v.points[0]);
-    const ratio = v.worth > 0 && here ? undefined : 1;
-    const price = v.markPrice;
-    return from === "0" ? (n * price * (ratio ?? 1)).toFixed(Math.min(6, v.token1.decimals)) : (n / price).toFixed(6);
+    return from === "0" ? (n * v.markPrice).toFixed(2) : (n / v.markPrice).toFixed(4);
+  };
+
+  const fill = async () => {
+    if (!v.token0.native) {
+      const ok = await send(`Get 100 test ${v.token0.symbol}`, {
+        address: v.token0.address,
+        abi: mintAbi,
+        functionName: "mint",
+        args: [v.wallet.address, parseUnits("100", v.token0.decimals)],
+      });
+      if (!ok) return;
+    }
+    await send(`Get 250,000 test ${v.token1.symbol}`, {
+      address: v.token1.address,
+      abi: mintAbi,
+      functionName: "mint",
+      args: [v.wallet.address, parseUnits("250000", v.token1.decimals)],
+    });
   };
 
   const deposit = async () => {
@@ -83,7 +98,7 @@ export function Door({ v }: { v: Ready }) {
               value={amount0}
               onChange={(e) => {
                 setAmount0(e.target.value);
-                if (!amount1) setAmount1(balance("0", e.target.value));
+                setAmount1(other("0", e.target.value));
               }}
               placeholder="0.0"
               inputMode="decimal"
@@ -91,7 +106,15 @@ export function Door({ v }: { v: Ready }) {
           </label>
           <label>
             {v.token1.symbol} <small>you have {compact(Number(formatUnits(v.wallet.balance1, v.token1.decimals)))}</small>
-            <input value={amount1} onChange={(e) => setAmount1(e.target.value)} placeholder="0.0" inputMode="decimal" />
+            <input
+              value={amount1}
+              onChange={(e) => {
+                setAmount1(e.target.value);
+                setAmount0(other("1", e.target.value));
+              }}
+              placeholder="0.0"
+              inputMode="decimal"
+            />
           </label>
           <button onClick={deposit} disabled={v.locked}>
             Queue for the next close
@@ -110,36 +133,9 @@ export function Door({ v }: { v: Ready }) {
             </p>
           )}
           {MINTABLE && (
-            <div className="row">
-              {!v.token0.native && (
-                <button
-                  className="ghost"
-                  onClick={() =>
-                    send(`Mint test ${v.token0.symbol}`, {
-                      address: v.token0.address,
-                      abi: mintAbi,
-                      functionName: "mint",
-                      args: [v.wallet.address, parseUnits("10", v.token0.decimals)],
-                    })
-                  }
-                >
-                  Mint 10 {v.token0.symbol}
-                </button>
-              )}
-              <button
-                className="ghost"
-                onClick={() =>
-                  send(`Mint test ${v.token1.symbol}`, {
-                    address: v.token1.address,
-                    abi: mintAbi,
-                    functionName: "mint",
-                    args: [v.wallet.address, parseUnits("20000", v.token1.decimals)],
-                  })
-                }
-              >
-                Mint 20,000 {v.token1.symbol}
-              </button>
-            </div>
+            <button className="ghost" onClick={fill}>
+              Get test tokens
+            </button>
           )}
         </div>
       ) : (

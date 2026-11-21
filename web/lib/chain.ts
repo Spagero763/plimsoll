@@ -16,6 +16,10 @@ export const chain = defineChain({
 });
 
 export const VAULT = (process.env.NEXT_PUBLIC_VAULT ?? "0x0000000000000000000000000000000000000000") as `0x${string}`;
+/// Uniswap's own test swap router, for the trades made from the page on a test network.
+export const ROUTER = (process.env.NEXT_PUBLIC_ROUTER ?? "0x9140a78c1A137c7fF1c151EC8231272aF78a99A4") as `0x${string}`;
+export const POOL_MANAGER = (process.env.NEXT_PUBLIC_POOL_MANAGER ??
+  "0x00B036B58a818B1BC34d502D3fE730Db729e62AC") as `0x${string}`;
 /// A test token anyone can mint, on a test network.
 export const MINTABLE = process.env.NEXT_PUBLIC_MINTABLE === "1";
 

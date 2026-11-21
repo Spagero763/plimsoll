@@ -31,8 +31,10 @@ export function Seat({ v }: { v: Ready }) {
   const [width, setWidth] = useState("3");
   const [amount, setAmount] = useState("");
   const mine = v.seated && v.wallet.address?.toLowerCase() === v.seat.holder.toLowerCase();
-  const stake = Math.max(v.seated ? Math.min(v.worth, v.owedLine) : v.worth, Number(v.terms.least) / v.unit1);
-  const needed = posts(v, Number(quote) / 100) * stake * 1.1;
+  // enough for the vault as it stands and for the deposits waiting to join at the close
+  const base = v.seated ? Math.min(v.worth, v.owedLine) : v.worth;
+  const capital = Math.max(Number(v.terms.least) / v.unit1, base + v.queuedWorth);
+  const needed = posts(v, Number(quote) / 100) * capital * 1.12;
   const spare = Math.max(0, v.bond - Math.max(0, v.requirement));
   const cover = v.bond > 0 ? Math.min(1, Math.max(0, v.requirement) / v.bond) : 0;
 
@@ -160,7 +162,11 @@ export function Seat({ v }: { v: Ready }) {
           <button onClick={placeBid} disabled={v.locked}>
             Bid for the next epoch
           </button>
-          <p className="note">A bid cannot be withdrawn. It wins the seat at the close or comes back to you.</p>
+          <p className="note">
+            The bond is what pays depositors if the vault ends under its line, so it has to cover the worst any book could do: about a tenth of the
+            vault{v.queuedWorth > 0 ? ", counting the deposits waiting to join" : ""}. A bid cannot be withdrawn. It wins the seat at the close or
+            comes back to you.
+          </p>
         </div>
       )}
     </section>
