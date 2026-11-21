@@ -133,6 +133,30 @@ function Everyone({ v }: { v: Ready }) {
   );
 }
 
+function Plain() {
+  const words = [
+    { term: "the line", means: "what depositors are promised: their money left alone, plus the return the manager quoted" },
+    { term: "the bond", means: "the manager's own money, locked in the vault. It pays depositors whatever the vault ends short" },
+    { term: "the mark", means: "the price everything is settled at. It follows the pool slowly, so nobody can push it for a moment" },
+  ];
+  return (
+    <div className="plain">
+      <p>
+        You put two tokens in. A manager promises you a return for running them, and locks up their own money as a guarantee. If the vault ends below
+        the promise, that money pays you the difference. If it ends above, the manager keeps the extra.
+      </p>
+      <dl>
+        {words.map((w) => (
+          <div key={w.term}>
+            <dt>{w.term}</dt>
+            <dd>{w.means}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 function Waiting({ v }: { v: Ready }) {
   const { send } = useTx();
   if (v.owed[0] === 0n && v.owed[1] === 0n) return null;
@@ -173,6 +197,7 @@ function Board({ v }: { v: Ready }) {
           <br />
           <em>The bond covers it at every price.</em>
         </motion.h1>
+        <Plain />
         <div className="stats">
           {stats.map((s, i) => (
             <motion.div key={s.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.07 }}>
