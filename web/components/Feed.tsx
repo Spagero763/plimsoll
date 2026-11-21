@@ -19,6 +19,7 @@ export function Feed({ v }: { v: Ready }) {
   const amount0 = (n: bigint) => `${compact(Number(formatUnits(n, v.token0.decimals)), 3)} ${v.token0.symbol}`;
   const amount1 = (n: bigint) => `${compact(Number(formatUnits(n, v.token1.decimals)))} ${v.token1.symbol}`;
   const price = (tick: number) => compact(sqrtAt(tick) ** 2 * v.scale);
+  const cent = 10n ** BigInt(v.token1.decimals) / 100n;
 
   const { data } = useQuery({
     queryKey: ["feed", VAULT],
@@ -47,6 +48,7 @@ export function Feed({ v }: { v: Ready }) {
       case "Exited":
         return `${short(log.args.who)} left with ${amount0(log.args.amount0)} and ${amount1(log.args.amount1)}`;
       case "Settled":
+        if (log.args.paid < cent && log.args.kept < cent) return "The vault ended level with its line";
         return log.args.paid > 0n
           ? `The bond paid depositors ${amount1(log.args.paid)}`
           : `The vault ended ${amount1(log.args.kept)} over its line: set aside for the manager`;

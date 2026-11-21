@@ -174,7 +174,8 @@ export function useVault() {
       poolPrice: poolSqrt * poolSqrt * scale,
       queuedWorth,
       deadline: Number(d[1]),
-      locked: d[2],
+      // past the deadline the close runs on the way into the next call, and the lock goes with it
+      locked: d[2] && now < Number(d[1]),
       rested: d[3],
       frame: { lower: d[4][0], upper: d[4][1] },
       span: { set: d[25][0], lower: d[25][1], upper: d[25][2] },

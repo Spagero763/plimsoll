@@ -4,7 +4,7 @@ import { useState } from "react";
 import { erc20Abi, formatUnits, parseUnits } from "viem";
 import { vaultAbi } from "@/lib/abi";
 import { MINTABLE, VAULT } from "@/lib/chain";
-import { compact, toX96 } from "@/lib/math";
+import { compact, countdown, toX96 } from "@/lib/math";
 import { useTx } from "@/lib/tx";
 import type { Vault } from "@/lib/vault";
 
@@ -25,7 +25,6 @@ export function Door({ v }: { v: Ready }) {
 
   const queued = v.queue.find((c) => c.who.toLowerCase() === v.wallet.address?.toLowerCase());
   const share = v.totalShares > 0n ? Number(v.shares) / Number(v.totalShares) : 0;
-  const owes = v.owed[0] > 0n || v.owed[1] > 0n;
 
   // the other side of a deposit in balance at the mark
   const other = (from: "0" | "1", value: string) => {
@@ -119,6 +118,7 @@ export function Door({ v }: { v: Ready }) {
           <button onClick={deposit} disabled={v.locked}>
             Queue for the next close
           </button>
+          {v.locked && <p className="hold">Nothing changes in the last stretch before a close. Deposits open again in {countdown(v.deadline - v.now)}.</p>}
           <p className="note">
             Deposits join at the close, in the vault&apos;s own proportions, if the mark is then within 0.4% of where it is now. Whatever does not fit comes
             back to you.
@@ -159,15 +159,6 @@ export function Door({ v }: { v: Ready }) {
         </div>
       )}
 
-      {owes && (
-        <p className="rival">
-          Waiting for you: {compact(Number(formatUnits(v.owed[0], v.token0.decimals)), 4)} {v.token0.symbol} and{" "}
-          {compact(Number(formatUnits(v.owed[1], v.token1.decimals)))} {v.token1.symbol}.{" "}
-          <button className="link" onClick={() => send("Collect", { ...vault, functionName: "withdraw" })}>
-            collect
-          </button>
-        </p>
-      )}
     </section>
   );
 }

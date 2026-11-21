@@ -23,9 +23,37 @@ export const POOL_MANAGER = (process.env.NEXT_PUBLIC_POOL_MANAGER ??
 /// A test token anyone can mint, on a test network.
 export const MINTABLE = process.env.NEXT_PUBLIC_MINTABLE === "1";
 
+/// Against a local fork that sends from any address, `?as=0x...` acts as that address with no
+/// wallet: a provider that answers for the one account and passes everything else to the node.
+function standIn(account: string) {
+  let n = 0;
+  const provider = {
+    request: async ({ method, params }: { method: string; params?: unknown }) => {
+      if (method === "eth_accounts" || method === "eth_requestAccounts") return [account];
+      if (method === "eth_chainId") return `0x${id.toString(16)}`;
+      if (method.startsWith("wallet_")) throw new Error(`${method} is not answered here`);
+      const reply = await fetch(rpc, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, params }),
+      });
+      const { result, error } = await reply.json();
+      if (error) throw new Error(error.message);
+      return result;
+    },
+    on: () => {},
+    removeListener: () => {},
+  };
+  return injected({ target: { id: "fork", name: "Fork", provider: provider as never } });
+}
+
+const actor =
+  process.env.NEXT_PUBLIC_FORK === "1" && typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("as") : null;
+
 export const config = createConfig({
   chains: [chain],
-  connectors: [injected()],
+  connectors: [actor ? standIn(actor) : injected()],
+  multiInjectedProviderDiscovery: !actor,
   transports: { [chain.id]: http(rpc) },
   ssr: true,
 });

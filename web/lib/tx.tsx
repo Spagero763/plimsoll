@@ -24,7 +24,7 @@ const REASONS: Record<string, string> = {
   RangeRefused: "The range has to sit inside the reference range and around the price.",
   IdleRefused: "That range would leave a token idle.",
   Ahead: "That move would leave the vault worth more somewhere than it was at rest. A manager may only concentrate.",
-  NothingAside: "Nothing is set aside.",
+  NothingAside: "Nothing is set aside. What a manager earns is paid out when the vault comes to rest.",
   TransferFailed: "A token transfer failed. Check the allowance and balance.",
 };
 
@@ -68,7 +68,11 @@ export function TxProvider({ children, after }: { children: ReactNode; after?: (
         // a third over the estimate: the first call of a block does a little more than the rest
         const gas = await client.estimateContractGas({ ...request, account: wallet.account });
         const hash = await wallet.writeContract({ ...checked, gas: (gas * 4n) / 3n });
-        await client.waitForTransactionReceipt({ hash });
+        const receipt = await client.waitForTransactionReceipt({ hash });
+        if (receipt.status !== "success") {
+          setState({ status: "failed", label, hash, note: "The chain refused it after it was sent. Nothing changed." });
+          return false;
+        }
         setState({ status: "done", label, hash });
         after?.();
         return true;

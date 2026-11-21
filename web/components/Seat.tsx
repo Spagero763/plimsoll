@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { erc20Abi, parseUnits } from "viem";
 import { vaultAbi } from "@/lib/abi";
 import { VAULT } from "@/lib/chain";
-import { align, compact, sqrtAt, tickAt } from "@/lib/math";
+import { align, compact, countdown, sqrtAt, tickAt } from "@/lib/math";
 import { useTx } from "@/lib/tx";
 import type { Vault } from "@/lib/vault";
 
@@ -26,7 +26,7 @@ function posts(v: Ready, quote: number) {
 
 export function Seat({ v }: { v: Ready }) {
   const { send } = useTx();
-  const [quote, setQuote] = useState("0.30");
+  const [quote, setQuote] = useState(v.terms.epoch < 86400 ? "0.02" : "0.30");
   const [bond, setBond] = useState("");
   const [width, setWidth] = useState("3");
   const [amount, setAmount] = useState("");
@@ -58,7 +58,8 @@ export function Seat({ v }: { v: Ready }) {
   };
 
   const move = () => {
-    const tick = tickAt(v.mark);
+    // around the pool price as it is now, which the mark only follows
+    const tick = tickAt(v.poolSqrt);
     const half = Math.round(Math.log(1 + Number(width) / 100) / Math.log(1.0001));
     const lower = Math.max(v.frame.lower, align(tick - half));
     const upper = Math.min(v.frame.upper, align(tick + half) + 10);
@@ -122,6 +123,11 @@ export function Seat({ v }: { v: Ready }) {
           <button onClick={move} disabled={v.locked || !v.rested}>
             Move the book
           </button>
+          {v.locked ? (
+            <p className="hold">The book cannot move in the last stretch before a close. {countdown(v.deadline - v.now)} to go.</p>
+          ) : (
+            !v.rested && <p className="hold">The vault has to come to rest before the book can move. Press Rest once the pool price sits at the mark.</p>
+          )}
           <label>
             bond, {v.token1.symbol} <small>({compact(spare)} spare)</small>
             <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.0" inputMode="decimal" />
@@ -162,6 +168,7 @@ export function Seat({ v }: { v: Ready }) {
           <button onClick={placeBid} disabled={v.locked}>
             Bid for the next epoch
           </button>
+          {v.locked && <p className="hold">Bids are shut for the last stretch before a close. They open again in {countdown(v.deadline - v.now)}.</p>}
           <p className="note">
             The bond is what pays depositors if the vault ends under its line, so it has to cover the worst any book could do: about a tenth of the
             vault{v.queuedWorth > 0 ? ", counting the deposits waiting to join" : ""}. A bid cannot be withdrawn. It wins the seat at the close or

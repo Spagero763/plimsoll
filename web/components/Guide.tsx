@@ -9,18 +9,19 @@ type Ready = Extract<Vault, { ready: true }>;
 /// Where the vault is in its cycle, and what happens next, in plain words.
 export function Guide({ v }: { v: Ready }) {
   const left = v.deadline - v.now;
-  const empty = v.totalShares === 0n;
+  // only the share minted to nobody at the start is left
+  const empty = v.worth * v.unit1 <= 2 * Number(v.terms.dead);
   const waiting = v.queue.length > 0;
   const bid = v.rival.who !== "0x0000000000000000000000000000000000000000";
 
   let at = 3;
   let next = "";
-  if (left <= 0) {
+  if (left <= 0 && (!empty || waiting || bid)) {
     at = 2;
     next = "The deadline has passed. The keeper closes the epoch within a couple of minutes, or anyone can press Close the epoch.";
   } else if (empty && !waiting) {
     at = 0;
-    next = "Nothing is in the vault yet. Get test tokens and queue a deposit: it joins when this epoch closes.";
+    next = "Nothing is in the vault yet. Get test tokens and queue a deposit: it joins at the next close.";
   } else if (!v.seated && !bid) {
     at = 1;
     next = "Nobody holds the seat. Anyone can bid for it: quote a yield and post a bond. The best bid takes the seat at the close.";
@@ -33,7 +34,9 @@ export function Guide({ v }: { v: Ready }) {
   } else {
     const gap = v.worth - v.owedLine;
     next =
-      gap >= 0
+      Math.abs(gap) < 0.005
+        ? "The vault sits level with its line."
+        : gap >= 0
         ? `The manager is ${gap.toFixed(2)} ${v.token1.symbol} ahead of the line. If the epoch closed now, that would be theirs to keep.`
         : `The vault is ${(-gap).toFixed(2)} ${v.token1.symbol} under its line. If the epoch closed now, the bond would pay that to depositors.`;
   }

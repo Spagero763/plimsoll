@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { formatUnits } from "viem";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
 import { Clock } from "@/components/Clock";
 import { Door } from "@/components/Door";
@@ -32,11 +34,37 @@ function Wallet() {
   const { connect, connectors } = useConnect();
   const { disconnect } = useDisconnect();
   const { switchChain } = useSwitchChain();
+  const [open, setOpen] = useState(false);
   if (!address) {
+    // a browser with several wallets announces each of them: ask which, rather than take whichever got there first
+    const named = connectors.filter((c) => c.id !== "injected");
+    const choices = named.length ? named : connectors.slice(0, 1);
     return (
-      <button className="wallet" onClick={() => connect({ connector: connectors[0] })}>
-        Connect
-      </button>
+      <div className="wallets">
+        <button className="wallet" onClick={() => (choices.length === 1 ? connect({ connector: choices[0] }) : setOpen(!open))}>
+          Connect
+        </button>
+        <AnimatePresence>
+          {open && choices.length > 1 && (
+            <motion.ul initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
+              {choices.map((c) => (
+                <li key={c.uid}>
+                  <button
+                    className="ghost"
+                    onClick={() => {
+                      setOpen(false);
+                      connect({ connector: c });
+                    }}
+                  >
+                    {c.icon && <img src={c.icon} alt="" />}
+                    {c.name}
+                  </button>
+                </li>
+              ))}
+            </motion.ul>
+          )}
+        </AnimatePresence>
+      </div>
     );
   }
   if (chainId !== chain.id) {
@@ -98,12 +126,29 @@ function Everyone({ v }: { v: Ready }) {
         <button className="ghost" disabled={v.rested} onClick={() => send("Rest the vault", { ...vault, functionName: "rest" })}>
           Rest
         </button>
-        <button className="ghost" onClick={() => send("Pay what was set aside", { ...vault, functionName: "claim" })}>
-          Pay managers
-        </button>
       </div>
       <p className="note">The close is accounting at the mark as it stood at the deadline. It runs on the way into any call, and a keeper calls it on a timer.</p>
     </section>
+  );
+}
+
+function Waiting({ v }: { v: Ready }) {
+  const { send } = useTx();
+  if (v.owed[0] === 0n && v.owed[1] === 0n) return null;
+  return (
+    <motion.section className="card waiting" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+      <header>
+        <span className="eyebrow">waiting for you</span>
+        <h3>
+          {compact(Number(formatUnits(v.owed[1], v.token1.decimals)))} <small>{v.token1.symbol}</small>
+        </h3>
+      </header>
+      <p className="note">
+        {v.owed[0] > 0n ? `And ${compact(Number(formatUnits(v.owed[0], v.token0.decimals)), 4)} ${v.token0.symbol}. ` : ""}
+        The vault holds this in your name: a bond that came back, what a close set aside for you as manager, or the part of a deposit that did not fit.
+      </p>
+      <button onClick={() => send("Collect", { ...vault, functionName: "withdraw" })}>Collect</button>
+    </motion.section>
   );
 }
 
@@ -112,7 +157,9 @@ function Board({ v }: { v: Ready }) {
   const stats = [
     { label: "vault, at the mark", value: `${compact(v.worth)}`, unit: v.token1.symbol },
     v.seated
-      ? { label: gap >= 0 ? "over the line" : "under the line", value: compact(Math.abs(gap)), unit: v.token1.symbol, tone: gap >= 0 ? "over" : "short" }
+      ? Math.abs(gap) < 0.005
+        ? { label: "on the line", value: "0", unit: v.token1.symbol }
+        : { label: gap >= 0 ? "over the line" : "under the line", value: compact(Math.abs(gap)), unit: v.token1.symbol, tone: gap >= 0 ? "over" : "short" }
       : { label: "the line", value: "none", unit: "seat empty" },
     { label: "the mark", value: compact(v.markPrice), unit: `${v.token1.symbol} per ${v.token0.symbol}` },
     { label: "waiting to join", value: String(v.queue.length), unit: v.queue.length === 1 ? "deposit" : "deposits" },
@@ -145,6 +192,7 @@ function Board({ v }: { v: Ready }) {
           <Feed v={v} />
         </div>
         <div className="side">
+          <Waiting v={v} />
           <Door v={v} />
           <Seat v={v} />
           <Trader v={v} />
