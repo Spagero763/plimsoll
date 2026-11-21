@@ -5,13 +5,15 @@ import { AnimatePresence, motion } from "framer-motion";
 import { formatUnits, parseEventLogs } from "viem";
 import { usePublicClient } from "wagmi";
 import { vaultAbi } from "@/lib/abi";
-import { chain, VAULT } from "@/lib/chain";
+import { CALLBACK_PROXY, chain, VAULT } from "@/lib/chain";
 import { compact, fromX96, sqrtAt } from "@/lib/math";
 import type { Vault } from "@/lib/vault";
 
 type Ready = Extract<Vault, { ready: true }>;
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const CHUNK = 900n;
+// who each close was sent to, by transaction
+const sentTo = new Map<string, string>();
 
 /// What has happened to the vault lately, in words.
 export function Feed({ v }: { v: Ready }) {
@@ -29,9 +31,18 @@ export function Feed({ v }: { v: Ready }) {
       const head = await client!.getBlockNumber();
       const ranges = [0n, 1n, 2n].map((i) => ({ toBlock: head - i * CHUNK, fromBlock: head - (i + 1n) * CHUNK + 1n }));
       const chunks = await Promise.all(ranges.map((r) => client!.getLogs({ address: VAULT, ...r })));
-      return parseEventLogs({ abi: vaultAbi, logs: chunks.flat() })
+      const logs = parseEventLogs({ abi: vaultAbi, logs: chunks.flat() })
         .sort((a, b) => Number(b.blockNumber - a.blockNumber) || b.logIndex - a.logIndex)
         .slice(0, 14);
+      await Promise.all(
+        logs
+          .filter((log) => log.eventName === "Closed" && !sentTo.has(log.transactionHash))
+          .map(async (log) => {
+            const sent = await client!.getTransaction({ hash: log.transactionHash }).catch(() => null);
+            if (sent) sentTo.set(log.transactionHash, (sent.to ?? "").toLowerCase());
+          }),
+      );
+      return logs;
     },
   });
 
@@ -42,7 +53,7 @@ export function Feed({ v }: { v: Ready }) {
       case "Joined":
         return `${short(log.args.who)} joined the vault with ${amount0(log.args.amount0)} and ${amount1(log.args.amount1)}`;
       case "Closed":
-        return `The epoch closed, at a mark of ${compact(fromX96(log.args.mark) ** 2 * v.scale)}`;
+        return `${sentTo.get(log.transactionHash) === CALLBACK_PROXY ? "Reactive Network's keeper closed the epoch" : "The epoch closed"}, at a mark of ${compact(fromX96(log.args.mark) ** 2 * v.scale)}`;
       case "Rested":
         return "The vault came to rest across its reference range";
       case "Exited":

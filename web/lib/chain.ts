@@ -20,6 +20,9 @@ export const VAULT = (process.env.NEXT_PUBLIC_VAULT ?? "0x0000000000000000000000
 export const ROUTER = (process.env.NEXT_PUBLIC_ROUTER ?? "0x9140a78c1A137c7fF1c151EC8231272aF78a99A4") as `0x${string}`;
 export const POOL_MANAGER = (process.env.NEXT_PUBLIC_POOL_MANAGER ??
   "0x00B036B58a818B1BC34d502D3fE730Db729e62AC") as `0x${string}`;
+/// Where Reactive Network delivers its callbacks on this chain: a close sent through it was
+/// made by the keeper.
+export const CALLBACK_PROXY = (process.env.NEXT_PUBLIC_CALLBACK_PROXY ?? "0x775c9B990ADe401060B78D0e98684eEf8d2466C1").toLowerCase();
 /// A test token anyone can mint, on a test network.
 export const MINTABLE = process.env.NEXT_PUBLIC_MINTABLE === "1";
 
