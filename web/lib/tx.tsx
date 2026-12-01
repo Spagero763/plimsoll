@@ -1,8 +1,10 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { BaseError, ContractFunctionRevertedError } from "viem";
-import { usePublicClient, useWalletClient } from "wagmi";
+import { useAccount, useConfig, usePublicClient, useSwitchChain, useWalletClient } from "wagmi";
+import { getWalletClient } from "wagmi/actions";
+import { chain } from "./chain";
 
 const REASONS: Record<string, string> = {
   Locked: "Inside the lock. Nothing changes but exits until the close.",
@@ -56,26 +58,52 @@ const Context = createContext<{ state: State; send: Send; run: Run; clear: () =>
 /// One transaction at a time: simulated first, so a refusal is explained before anything is signed.
 export function TxProvider({ children, after }: { children: ReactNode; after?: () => void }) {
   const client = usePublicClient();
-  const { data: wallet } = useWalletClient();
+  const { data: ready } = useWalletClient();
+  const { isConnected } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
+  const config = useConfig();
   const [state, setState] = useState<State>({ status: "idle" });
+  const last = useRef({ at: 0, block: 0n });
 
   const send = useCallback<Send>(
     async (label, request) => {
-      if (!wallet || !client) {
+      if (!client || (!ready && !isConnected)) {
         setState({ status: "failed", label, note: "Connect a wallet first." });
         return false;
       }
       try {
         setState({ status: "pending", label });
-        const { request: checked } = await client.simulateContract({ ...request, account: wallet.account });
+        let wallet = ready;
+        if (!wallet) {
+          // the wallet was left on another network
+          await switchChainAsync({ chainId: chain.id });
+          wallet = await getWalletClient(config, { chainId: chain.id });
+        }
+        // straight after our own call a node can still answer from the block before it,
+        // so the check is made at the block that call landed in, and asked again until a node has it
+        let checked;
+        let gas = 0n;
+        for (let tries = 0; ; tries++) {
+          const fresh = Date.now() - last.current.at < 15_000;
+          const at = fresh ? { blockNumber: last.current.block } : {};
+          try {
+            ({ request: checked } = await client.simulateContract({ ...request, ...at, account: wallet.account }));
+            gas = await client.estimateContractGas({ ...request, ...at, account: wallet.account });
+            break;
+          } catch (error) {
+            const refused = error instanceof BaseError && error.walk((e) => e instanceof ContractFunctionRevertedError) !== null;
+            if (!fresh || tries >= 8 || (refused && tries >= 2)) throw error;
+            await new Promise((r) => setTimeout(r, 1200));
+          }
+        }
         // a third over the estimate: the first call of a block does a little more than the rest
-        const gas = await client.estimateContractGas({ ...request, account: wallet.account });
         const hash = await wallet.writeContract({ ...checked, gas: (gas * 4n) / 3n });
         const receipt = await client.waitForTransactionReceipt({ hash });
         if (receipt.status !== "success") {
           setState({ status: "failed", label, hash, note: "The chain refused it after it was sent. Nothing changed." });
           return false;
         }
+        last.current = { at: Date.now(), block: receipt.blockNumber };
         setState({ status: "done", label, hash });
         after?.();
         return true;
@@ -84,7 +112,7 @@ export function TxProvider({ children, after }: { children: ReactNode; after?: (
         return false;
       }
     },
-    [client, wallet, after],
+    [client, ready, isConnected, switchChainAsync, config, after],
   );
 
   // anything that is more than one call on the vault's chain, reported the same way
